@@ -254,9 +254,18 @@ const handler = {
   },
 } satisfies ExportedHandler<Env, PeerEvent>;
 
-// Without SENTRY_DSN, Sentry stays off.
-export default Sentry.withSentry((env: Env) => (env.SENTRY_DSN ? { dsn: env.SENTRY_DSN, environment: env.PUBLIC_URL.includes("localhost") ? "development" : "production" } : undefined), handler);
+// Without SENTRY_DSN, Sentry stays off. Logs are on by default; console warnings and errors become Sentry logs.
+export default Sentry.withSentry((env: Env) => {
+  if (!env.SENTRY_DSN) return undefined;
+  const local = env.PUBLIC_URL.includes("localhost");
+  return {
+    dsn: env.SENTRY_DSN,
+    environment: local ? "development" : "production",
+    tracesSampleRate: local ? 1.0 : 0.1,
+    integrations: [Sentry.consoleLoggingIntegration({ levels: ["warn", "error"] })],
+  };
+}, handler);
 
 function sentryTestError(user: User): never {
-  throw new Error(`Sentry test error from Robin: GET /api/debug/sentry-error, requested by ${user.name}`);
+  throw new Error(`Sentry test error ${new Date().toISOString()}: GET /api/debug/sentry-error, requested by ${user.name}`);
 }
