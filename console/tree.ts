@@ -52,6 +52,32 @@ export function buildTree(rows: Row[]) {
   return { nodes, roots };
 }
 
+// The node and every node delegated from it, at any depth.
+export function subtree(nodes: Map<string, AgentNode>, id: string, out = new Set<string>()) {
+  out.add(id);
+  for (const c of nodes.get(id)?.children ?? []) subtree(nodes, c, out);
+  return out;
+}
+
+export function depthOf(nodes: Map<string, AgentNode>, id: string) {
+  let d = 0;
+  for (let n = nodes.get(id); n?.parent; n = nodes.get(n.parent)) d++;
+  return d;
+}
+
+export type LogLine = { key: string; at: string; first: boolean; depth: number; kind: string; text: string };
+
+// The Investigation log: Robin's own steps (not the thread), optionally only one agent's subtree.
+export function logLines(rows: Row[], nodes: Map<string, AgentNode>, focus: string | null): LogLine[] {
+  const keep = focus ? subtree(nodes, focus) : null;
+  return rows
+    .filter((r) => r.stage !== "peer" && r.stage !== "user" && (!keep || keep.has(nodeOf(r))))
+    .flatMap((r) => {
+      const depth = depthOf(nodes, nodeOf(r));
+      return describe(r.event).map((l, i) => ({ key: `${r.id}-${i}`, at: r.at, first: i === 0, depth, ...l }));
+    });
+}
+
 // One line per event for the log view.
 export function describe(e: any): { kind: string; text: string }[] {
   if (e.type === "system" && e.subtype === "init") return [{ kind: "sys", text: `session started · ${e.model ?? ""}` }];

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Textarea } from "@/components/ui/textarea";
 import { Kbd } from "@/components/ui/kbd";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -18,7 +19,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Composer, Markdown } from "@/components/peer/composer";
 import { RobinIcon, SourceIcon } from "@/components/peer/brand";
 import { STATUS, StatusPill, isWorking } from "@/components/peer/status";
-import { buildTree, describe, nodeOf, type AgentNode, type Row } from "@/tree";
+import { buildTree, describe, logLines, nodeOf, subtree, type AgentNode, type Row } from "@/tree";
 import { useTheme } from "@/lib/theme";
 import { ago, initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -28,10 +29,13 @@ import type { ChangedFile, ReviewComment } from "../../src/task";
 
 type Agent = ReturnType<typeof useAgent<TaskState>>;
 type Tab = "conversation" | "investigation" | "changes";
+type LogStatus = "loading" | "ready" | { error: string };
 
 export function SessionPage({ id }: { id: string }) {
   const [state, setState] = useState<TaskState>();
   const [rows, setRows] = useState<Row[]>([]);
+  // "loading" until the first getLog answers; an error message if it fails.
+  const [log, setLog] = useState<LogStatus>("loading");
   const [tab, setTab] = useState<Tab>("conversation");
   const { deleteSession, reloadSessions } = useShell();
   const agent = useAgent<TaskState>({
@@ -51,9 +55,14 @@ export function SessionPage({ id }: { id: string }) {
       }
     },
   });
-  useEffect(() => {
-    agent.ready.then(() => agent.call<Row[]>("getLog", [0])).then(setRows).catch(() => {});
-  }, [id]);
+  const loadLog = () => {
+    setLog("loading");
+    agent.ready
+      .then(() => agent.call<Row[]>("getLog", [0]))
+      .then((r) => { setRows(r); setLog("ready"); })
+      .catch((e) => setLog({ error: String(e?.message ?? e) }));
+  };
+  useEffect(loadLog, [id]);
 
   const call = async (method: string, args: unknown[] = []) => {
     try {
@@ -132,7 +141,7 @@ export function SessionPage({ id }: { id: string }) {
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
           {tab === "conversation" && <Conversation rows={rows} state={state} onDecide={(d) => call("decide", [d])} />}
-          {tab === "investigation" && <Investigation rows={rows} state={state} />}
+          {tab === "investigation" && <Investigation rows={rows} state={state} log={log} onRetry={loadLog} />}
           {tab === "changes" && <Changes agent={agent} state={state} onSent={() => setTab("conversation")} />}
           {/* Floats over the content, like a chat input. The Changes tab has its own review bar instead. */}
           {tab !== "changes" && <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background from-60% to-transparent px-5 pb-3 pt-10">
@@ -287,10 +296,33 @@ function Delegation({ label, node, rows, nodes }: { label: string; node?: AgentN
 
 // ---------------- Investigation ----------------
 
-function Investigation({ rows, state }: { rows: Row[]; state: TaskState }) {
+// How each log line kind reads; see describe() in tree.ts.
+const KIND: Record<string, string> = {
+  text: "font-sans text-[13px] text-foreground",
+  say: "font-sans text-[13px] text-foreground",
+  think: "font-sans italic text-muted-foreground",
+  tool: "text-foreground/80",
+  delegate: "font-medium text-brand",
+  out: "line-clamp-4 text-muted-foreground opacity-70",
+  err: "text-destructive",
+  result: "text-st-done",
+  sys: "text-muted-foreground/70",
+};
+
+const NODE_STATUS = {
+  running: { label: "Running", dot: "animate-pulse bg-st-progress" },
+  done: { label: "Done", dot: "bg-st-done" },
+  error: { label: "Failed", dot: "bg-st-failed" },
+} as const;
+
+// Tree and log indent by the same step, so a subagent's lines line up with its place in the tree.
+const INDENT = 12;
+
+function Investigation({ rows, state, log, onRetry }: { rows: Row[]; state: TaskState; log: LogStatus; onRetry: () => void }) {
   const { nodes, roots } = useMemo(() => buildTree(rows.filter((r) => r.stage !== "peer" && r.stage !== "user")), [rows]);
   const [focus, setFocus] = useState<string | null>(null);
-  const shown = rows.filter((r) => r.stage !== "peer" && r.stage !== "user" && (!focus || subtree(nodes, focus).has(nodeOf(r))));
+  const lines = useMemo(() => logLines(rows, nodes, focus), [rows, nodes, focus]);
+  const working = isWorking(state.status);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-3xl space-y-6 px-5 pb-44 pt-6">
@@ -299,28 +331,54 @@ function Investigation({ rows, state }: { rows: Row[]; state: TaskState }) {
           {state.findings ? (
             <div className="rounded-lg border bg-card px-4 py-3"><Markdown>{state.findings}</Markdown></div>
           ) : (
-            <p className="rounded-lg border border-dashed px-4 py-6 text-center text-[13px] text-muted-foreground">
-              {state.mode === "triage" ? "Robin is still investigating." : "This session did not start with a triage. Ask Robin to investigate in the conversation."}
-            </p>
+            <div className="rounded-lg border border-dashed px-4 py-6 text-center text-[13px] text-muted-foreground">
+              {working ? (
+                <span className="inline-flex items-center gap-2"><Loader2 className="size-3.5 animate-spin" /> {state.mode === "triage" ? "Robin is still investigating." : `${STATUS[state.status].label}…`}</span>
+              ) : state.status === "failed" ? (
+                <span className="text-destructive">Robin stopped before reaching findings{state.error ? `: ${state.error}` : "."}</span>
+              ) : state.mode === "triage" ? (
+                "Robin did not record findings for this session."
+              ) : (
+                "This session did not start with a triage. Ask Robin to investigate in the conversation."
+              )}
+            </div>
           )}
         </section>
         <section>
           <h2 className="mb-2 text-[13px] font-medium">How Robin got there</h2>
-          <div className="grid gap-4 md:grid-cols-[200px_1fr]">
-            <div className="space-y-px">
-              <TreeButton active={!focus} onClick={() => setFocus(null)}>All steps</TreeButton>
-              {roots.map((r) => <TreeNode key={r} id={r} nodes={nodes} focus={focus} setFocus={setFocus} depth={0} />)}
+          {typeof log === "object" ? (
+            <Alert variant="destructive">
+              <AlertTitle>Could not load the steps</AlertTitle>
+              <AlertDescription>{log.error}</AlertDescription>
+              <AlertAction><Button size="xs" variant="outline" onClick={onRetry}>Retry</Button></AlertAction>
+            </Alert>
+          ) : log === "loading" && !rows.length ? (
+            <div className="grid gap-4 md:grid-cols-[200px_1fr]"><Skeleton className="h-24" /><Skeleton className="h-48" /></div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-[200px_1fr]">
+              {/* Below md the tree sits above the log, so keep it short; on wide screens it stays in view while the log scrolls. */}
+              <nav aria-label="Agents" className="max-h-40 space-y-px overflow-y-auto rounded-lg border p-1 md:sticky md:top-0 md:max-h-[calc(100svh-10rem)] md:self-start md:border-0 md:p-0">
+                <TreeButton active={!focus} onClick={() => setFocus(null)}>All steps</TreeButton>
+                {roots.map((r) => <TreeNode key={r} id={r} nodes={nodes} focus={focus} setFocus={setFocus} depth={0} />)}
+              </nav>
+              <div className="min-w-0 rounded-lg border bg-card py-2 font-mono text-[12px] leading-relaxed">
+                {!lines.length && (
+                  <p className="flex items-center gap-2 px-3 py-4 font-sans text-muted-foreground">
+                    {working ? <><Loader2 className="size-3.5 animate-spin" /> Waiting for Robin's first step…</> : "No steps recorded."}
+                  </p>
+                )}
+                {lines.map((l) => (
+                  <div key={l.key} className="grid grid-cols-[56px_1fr] gap-2 py-0.5 pr-3" style={{ paddingLeft: 12 + l.depth * INDENT }}>
+                    {/* One time per event; the full date and the relative age are in the tooltip. */}
+                    <time dateTime={l.at} title={`${new Date(l.at).toLocaleString()} · ${ago(l.at)}`} className={cn("text-[11px] text-muted-foreground/70 tabular-nums", !l.first && "invisible")}>
+                      {new Date(l.at).toLocaleTimeString([], { hour12: false })}
+                    </time>
+                    <pre className={cn("whitespace-pre-wrap break-words", KIND[l.kind] ?? "text-muted-foreground")}>{l.text}</pre>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="min-w-0 rounded-lg border bg-card py-2 font-mono text-[12px] leading-relaxed">
-              {!shown.length && <p className="px-3 py-4 font-sans text-muted-foreground">No steps yet.</p>}
-              {shown.flatMap((r) => describe(r.event).map((l, i) => (
-                <div key={`${r.id}-${i}`} className="grid grid-cols-[56px_1fr] gap-2 px-3 py-0.5" style={{ paddingLeft: 12 + depthOf(nodes, nodeOf(r)) * 14 }}>
-                  <span className="text-[11px] text-muted-foreground/70 tabular-nums">{new Date(r.at).toLocaleTimeString([], { hour12: false })}</span>
-                  <pre className={cn("whitespace-pre-wrap break-words", l.kind === "text" ? "font-sans text-[13px]" : "text-muted-foreground", l.kind === "out" && "line-clamp-4 opacity-70", l.kind === "err" && "text-destructive")}>{l.text}</pre>
-                </div>
-              )))}
-            </div>
-          </div>
+          )}
         </section>
       </div>
     </div>
@@ -329,7 +387,7 @@ function Investigation({ rows, state }: { rows: Row[]; state: TaskState }) {
 
 function TreeButton({ active, onClick, depth = 0, children }: { active: boolean; onClick: () => void; depth?: number; children: ReactNode }) {
   return (
-    <button onClick={onClick} style={{ paddingLeft: 8 + depth * 12 }} className={cn("flex w-full items-center gap-2 rounded-md py-1 pr-2 text-left text-[12px]", active ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}>
+    <button onClick={onClick} aria-pressed={active} style={{ paddingLeft: 8 + depth * INDENT }} className={cn("flex w-full items-center gap-2 rounded-md py-1 pr-2 text-left text-[12px]", active ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}>
       {children}
     </button>
   );
@@ -337,27 +395,19 @@ function TreeButton({ active, onClick, depth = 0, children }: { active: boolean;
 
 function TreeNode({ id, nodes, focus, setFocus, depth }: { id: string; nodes: Map<string, AgentNode>; focus: string | null; setFocus: (id: string) => void; depth: number }) {
   const n = nodes.get(id)!;
+  const st = NODE_STATUS[n.status];
+  const label = n.label.replace("orchestrator · ", "");
   return (
     <>
       <TreeButton active={focus === id} onClick={() => setFocus(id)} depth={depth}>
-        <span className={cn("size-1.5 shrink-0 rounded-full", { running: "animate-pulse bg-st-progress", done: "bg-st-done", error: "bg-st-failed" }[n.status])} />
-        <span className="truncate">{n.label.replace("orchestrator · ", "")}</span>
+        <span className={cn("size-1.5 shrink-0 rounded-full", st.dot)} title={st.label} />
+        <span className="min-w-0 flex-1 truncate" title={`${label} · ${st.label} · ${n.rows.length} steps`}>{label}</span>
+        <span className="sr-only">, {st.label}</span>
+        <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">{n.rows.length}</span>
       </TreeButton>
       {n.children.map((c) => <TreeNode key={c} id={c} nodes={nodes} focus={focus} setFocus={setFocus} depth={depth + 1} />)}
     </>
   );
-}
-
-function subtree(nodes: Map<string, AgentNode>, id: string, out = new Set<string>()) {
-  out.add(id);
-  for (const c of nodes.get(id)?.children ?? []) subtree(nodes, c, out);
-  return out;
-}
-
-function depthOf(nodes: Map<string, AgentNode>, id: string) {
-  let d = 0;
-  for (let n = nodes.get(id); n?.parent; n = nodes.get(n.parent)) d++;
-  return d;
 }
 
 // ---------------- Changes ----------------
