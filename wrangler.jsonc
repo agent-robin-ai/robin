@@ -26,10 +26,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "Ingress", "class_name": "Ingress" },
-      { "name": "TaskAgent", "class_name": "TaskAgent" }
+      { "name": "TaskAgent", "class_name": "TaskAgent" },
+      { "name": "Sessions", "class_name": "Sessions" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ingress", "TaskAgent"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Ingress", "TaskAgent"] },
+    { "tag": "v2", "new_sqlite_classes": ["Sessions"] }
+  ],
   "workflows": [
     { "name": "robin-task", "binding": "TASK_WORKFLOW", "class_name": "TaskWorkflow" },
     { "name": "robin-snapshot", "binding": "SNAPSHOT_WORKFLOW", "class_name": "SnapshotWorkflow" }

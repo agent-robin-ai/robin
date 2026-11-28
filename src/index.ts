@@ -7,6 +7,7 @@ import { getInstallation, installationRepos } from "./github";
 
 export { Ingress } from "./ingress";
 export { TaskAgent } from "./task";
+export { Sessions } from "./sessions";
 export { TaskWorkflow, SnapshotWorkflow } from "./workflow";
 export { ChatSdkStateAgent } from "agents/chat-sdk";
 
@@ -216,8 +217,8 @@ export default {
         return json({ error: err instanceof Error ? err.message : String(err) }, 500);
       }
     }
-    // Only TaskAgent is reachable from the browser; Ingress holds installation tokens.
-    if (p.startsWith("/agents/task-agent/")) {
+    // Only TaskAgent and the session list are reachable from the browser; Ingress holds installation tokens.
+    if (p.startsWith("/agents/task-agent/") || p === "/agents/sessions/main") {
       // TaskAgent reads the author of console messages from this header; overwrite whatever the client sent.
       const authed = new Request(req);
       authed.headers.set("x-robin-user", user.name);

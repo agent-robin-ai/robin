@@ -4,6 +4,7 @@ import { demoDiffs, demoRows, demoState } from "./demo";
 import { getSecret, listRepos, pickRepos, repoDir, repoMentions } from "./settings";
 import { shq } from "./boat";
 import { sandboxFor } from "./sandbox";
+import { sessionsChanged } from "./sessions";
 import type { Button } from "./ingress";
 import { orchestrate, type VmMode } from "./orchestrator";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -86,6 +87,7 @@ export class TaskAgent extends Agent<Env, TaskState> {
     )
       .bind(s.id, s.title, s.source, s.kind, s.status, s.repo, s.prUrl ?? null, s.createdAt, new Date().toISOString())
       .run();
+    await sessionsChanged(this.env);
   }
 
   // ---- Called by the queue consumer ----
@@ -379,6 +381,7 @@ export class TaskAgent extends Agent<Env, TaskState> {
       this.env.DB.prepare("DELETE FROM threads WHERE task_id = ?").bind(this.name),
     ]);
     await this.env.LOGS.delete(`tasks/${encodeURIComponent(this.name)}.ndjson`);
+    await sessionsChanged(this.env);
     this.broadcast(JSON.stringify({ type: "deleted" }));
     await this.destroy();
   }

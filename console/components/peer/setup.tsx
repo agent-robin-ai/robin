@@ -226,9 +226,13 @@ export function SandboxSetup({ setup, reload }: Props) {
 }
 
 function SnapshotStatus({ repo, onDone }: { repo: Repo; onDone: () => void }) {
-  const { data } = useApi<{ status: string; error: string | null }>(repo.snapshot_job ? `/repos/${encodeURIComponent(repo.name)}/snapshot` : null, 3000);
+  // Poll only while a build runs; a rebuild gives the repo a new job and polls again.
+  const [ended, setEnded] = useState(false);
+  useEffect(() => setEnded(false), [repo.snapshot_job]);
+  const { data } = useApi<{ status: string; error: string | null }>(repo.snapshot_job ? `/repos/${encodeURIComponent(repo.name)}/snapshot` : null, ended ? undefined : 3000);
   const running = data && ["queued", "running", "waiting", "paused"].includes(data.status);
   useEffect(() => {
+    if (data && !running) setEnded(true);
     if (data?.status === "complete") onDone();
   }, [data?.status]);
   if (running) return <span className="inline-flex items-center gap-1 text-[12px] text-muted-foreground"><Loader2 className="size-3 animate-spin" /> Building snapshot…</span>;

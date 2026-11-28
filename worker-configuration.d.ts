@@ -23,13 +23,14 @@ interface __BaseEnv_Env {
 	GITHUB_APP_PRIVATE_KEY: string;
 	Ingress: DurableObjectNamespace<import("./src/index").Ingress>;
 	TaskAgent: DurableObjectNamespace<import("./src/index").TaskAgent>;
+	Sessions: DurableObjectNamespace<import("./src/index").Sessions>;
 	TASK_WORKFLOW: Workflow<Parameters<import("./src/index").TaskWorkflow['run']>[0]['payload']>;
 	SNAPSHOT_WORKFLOW: Workflow<Parameters<import("./src/index").SnapshotWorkflow['run']>[0]['payload']>;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./src/index");
-		durableNamespaces: "Ingress" | "TaskAgent";
+		durableNamespaces: "Ingress" | "TaskAgent" | "Sessions";
 	}
 	interface Env extends __BaseEnv_Env {}
 }

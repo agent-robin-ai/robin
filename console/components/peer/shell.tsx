@@ -1,4 +1,5 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useAgent } from "agents/react";
 import { toast } from "sonner";
 import { Keyboard, Loader2, LogOut, Monitor, Moon, MoreHorizontal, Plus, Search, Settings, Sun, Trash2, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -24,7 +25,24 @@ const ShellCtx = createContext<Shell | null>(null);
 export const useShell = () => useContext(ShellCtx)!;
 
 export function AppShell({ user, setup, reloadSetup, children }: { user: User; setup?: SetupState; reloadSetup: () => void; children: ReactNode }) {
-  const { data: sessions, reload } = useApi<TaskRow[]>("/tasks", 4000);
+  // The first list comes over HTTP; after that the Sessions agent pushes every change.
+  const { data, reload } = useApi<TaskRow[]>("/tasks");
+  const [sessions, setSessions] = useState<TaskRow[]>();
+  useEffect(() => {
+    if (data) setSessions(data);
+  }, [data]);
+  useAgent({
+    agent: "sessions",
+    name: "main",
+    onMessage: (m: MessageEvent) => {
+      try {
+        const msg = JSON.parse(m.data);
+        if (msg.type === "tasks") setSessions(msg.rows);
+      } catch {
+        // Not a list push.
+      }
+    },
+  });
   const [target, setTarget] = useState<Target | null>(null);
   return (
     <ShellCtx.Provider value={{ user, sessions, setup, reloadSessions: reload, reloadSetup, deleteSession: setTarget }}>
