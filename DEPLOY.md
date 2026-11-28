@@ -18,7 +18,7 @@ Plan about one hour. Do the steps in order: later steps use values from earlier 
 | The `agentrobin.online` DNS zone on that Cloudflare account | Robin serves the console and the webhooks on this domain, and sends verification and password-reset emails from `robin@agentrobin.online`. |
 | Admin access to the Slack workspace | To create and install the Slack app. |
 | Admin access to the GitHub organization | To create and install the GitHub App. |
-| A [boat.dev](https://boat.dev) account and API key | Each Robin session runs in its own boat.dev VM. |
+| A [boat.dev](https://boat.dev) or [Daytona](https://www.daytona.io) account and API key | Each Robin session runs in its own sandbox. You pick the provider in Robin's setup. |
 | A Claude Team or Enterprise seat for Robin | Robin runs Claude Code with a token from this seat. |
 | Node.js 22 or newer, and git | To build and deploy. |
 
@@ -147,15 +147,18 @@ Your teammates sign up the same way. Anyone with a verified `@supergrow.ai` addr
 
 ## 10. Finish the setup in Robin
 
-The setup page lists five steps. Each one opens when you click it.
+The setup page lists the steps below. Each one opens when you click it.
 
 1. **GitHub** → **Install on GitHub** → select the repos Robin may work on → **Install**. You come back to Robin.
-2. **Claude and sandbox**:
-   - On a computer signed in to Robin's Claude seat, run `claude setup-token` and paste the token.
-   - Paste your boat.dev API key (`boat api-key create robin`, or the boat.dev dashboard).
-3. **Repositories** → pick repos from the list → optionally enter a setup command, for example `npm ci` → **Add**. Robin builds a snapshot of each repo (a few minutes). The row shows **Snapshot … ago** when it is ready.
-4. **Slack** → **Add to Slack** → **Allow**. Then pick your **alert channels** (for example the channel where Sentry or Datadog posts) → **Save**.
-5. **Routing** (shown when you have more than one repo): map each Slack channel to the repos it talks about.
+2. **Claude Code**: on a computer signed in to Robin's Claude seat, run `claude setup-token` and paste the token.
+3. **Sandbox**: pick **boat.dev** or **Daytona**, and paste that provider's API key.
+   - boat.dev: `boat api-key create robin`, or the boat.dev dashboard.
+   - Daytona: the Daytona dashboard → **API Keys**. Give the key the sandbox and snapshot permissions.
+
+   **Caution:** A switch to the other provider removes the repo snapshots, because each snapshot belongs to one provider. Robin needs a new snapshot of each repo before the next task.
+4. **Repositories** → pick repos from the list → optionally enter a setup command, for example `npm ci` → **Add**. Robin builds a snapshot of each repo (a few minutes). The row shows **Snapshot … ago** when it is ready.
+5. **Slack** → **Add to Slack** → **Allow**. Then pick your **alert channels** (for example the channel where Sentry or Datadog posts) → **Save**.
+6. **Routing** (shown when you have more than one repo): map each Slack channel to the repos it talks about.
 
 Click **Open Robin** when the required steps show a check mark.
 

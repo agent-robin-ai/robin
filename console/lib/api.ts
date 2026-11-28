@@ -32,7 +32,8 @@ export type SetupState = {
   github: { account: string | null; appSlug: string; configured: boolean };
   slack: { team: string | null; configured: boolean };
   linear: { org: string | null; configured: boolean };
-  secrets: { claude_token: boolean; boat_api_key: boolean };
+  sandbox: { provider: "boat" | "daytona" };
+  secrets: { claude_token: boolean; boat_api_key: boolean; daytona_api_key: boolean };
   alertChannels: string[];
   repos: Repo[];
   publicUrl: string;

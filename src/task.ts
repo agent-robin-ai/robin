@@ -2,7 +2,8 @@ import { Agent, callable, getAgentByName, getCurrentAgent, type Connection, type
 import { lineStats, parseDecision, parseMode, type Mode, type PeerEvent } from "./events";
 import { demoDiffs, demoRows, demoState } from "./demo";
 import { getSecret, listRepos, pickRepos, repoDir, repoMentions } from "./settings";
-import { Boat, shq } from "./boat";
+import { shq } from "./boat";
+import { sandboxFor } from "./sandbox";
 import type { Button } from "./ingress";
 
 export type Status =
@@ -291,8 +292,8 @@ export class TaskAgent extends Agent<Env, TaskState> {
     const s = this.state;
     if (s?.workflowId && s.live) await this.terminateWorkflow(s.workflowId).catch(() => {}); // may have just ended
     if (s?.vmId) {
-      const key = await getSecret(this.env, "boat_api_key").catch(() => null);
-      if (key) await new Boat(key).delete(s.vmId).catch(() => {});
+      const box = await sandboxFor(this.env).catch(() => null);
+      if (box) await box.delete(s.vmId).catch(() => {});
     }
     await this.env.DB.batch([
       this.env.DB.prepare("DELETE FROM tasks WHERE id = ?").bind(this.name),
@@ -306,9 +307,9 @@ export class TaskAgent extends Agent<Env, TaskState> {
   private async vm() {
     const s = this.state;
     if (!s?.vmId) throw new Error("This session has no VM right now. Send a message to start one.");
-    const boat = new Boat(await getSecret(this.env, "boat_api_key"));
+    const boat = await sandboxFor(this.env);
     // The workflow stops the VM while it waits; wake it for the diff view.
-    if (!["ready", "idle", "running"].includes(await boat.state(s.vmId))) {
+    if (!(await boat.ready(s.vmId))) {
       await boat.resume(s.vmId).catch(() => {});
       await boat.waitReady(s.vmId);
     }

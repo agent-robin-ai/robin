@@ -11,7 +11,7 @@ Robin is an agentic SWE harness. It listens to Slack and Linear.
 
 - An alert in a Slack alert channel starts a triage automatically. Robin posts the findings in the same thread with the buttons **Shall I fix** and **I will fix it**.
 - A user can tag `@robin` in Slack or Linear to triage (`@robin look at this`), to answer or write documentation (`@robin explain …`, `@robin docs …`), or to fix (`@robin fix …`).
-- Each task runs Claude Code in its own boat.dev VM. Claude Code delegates to four subagents: `triager`, `investigator`, `implementer`, and `reviewer`. A fix ends with a PR. Robin never merges.
+- Each task runs Claude Code in its own sandbox, on boat.dev or Daytona (a setting). Claude Code delegates to four subagents: `triager`, `investigator`, `implementer`, and `reviewer`. A fix ends with a PR. Robin never merges.
 - The console shows each task's live log, the subagent delegation tree, and a VS Code style diff. You can send review comments from the diff, and the agent pushes a new commit.
 
 See [PLAN.md](PLAN.md) for the design. Robin connects to GitHub through a GitHub App that an org admin installs on selected repos. The app clones, pushes, and opens PRs as `robin[bot]`. GitHub tagging and GitHub webhooks are not built yet.
@@ -31,9 +31,9 @@ Slack / Linear ─► Worker /webhooks/* ─► Ingress agent (Chat SDK: verify,
                                              ▼
                          TaskWorkflow: VM fork → triage → wait for decision
                          → fix → PR → review loop → delete VM, archive log to R2
-                                             │  boat.dev REST API
+                                             │  boat.dev or Daytona REST API
                                              ▼
-                         boat.dev VM: claude -p --output-format stream-json
+                         sandbox VM: claude -p --output-format stream-json
 ```
 
 | File | Purpose |
@@ -42,7 +42,7 @@ Slack / Linear ─► Worker /webhooks/* ─► Ingress agent (Chat SDK: verify,
 | [src/ingress.ts](src/ingress.ts) | `Ingress` agent: the Chat SDK with the Slack and Linear adapters, OAuth installs, posting replies |
 | [src/task.ts](src/task.ts) | `TaskAgent`: task state, event log, decisions, console RPC (diff, review) |
 | [src/workflow.ts](src/workflow.ts) | `TaskWorkflow` (the task pipeline) and `SnapshotWorkflow` (repo snapshots) |
-| [src/boat.ts](src/boat.ts) | boat.dev REST client |
+| [src/sandbox.ts](src/sandbox.ts), [src/boat.ts](src/boat.ts) | The sandbox interface, the Daytona client, and the boat.dev client |
 | [src/github.ts](src/github.ts), [src/pem.ts](src/pem.ts) | GitHub App auth: app JWT, per-repo installation tokens, PR creation |
 | [src/prompts.ts](src/prompts.ts), [subagents/](subagents/) | Stage prompts and the Claude Code subagent definitions |
 | [src/events.ts](src/events.ts) | Alert fingerprints, intent parsing, output line splitting |
@@ -56,7 +56,7 @@ See [DEPLOY.md](DEPLOY.md). It deploys Robin on `agentrobin.online` and connects
 
 ## Test locally
 
-`npm run dev` runs the whole control plane on your machine: the Worker, the Durable Objects, the queue, the workflows, D1, and R2. Outbound calls to boat.dev, GitHub, and Claude work from localhost. Only Slack and Linear need a tunnel, because they must send webhooks to you.
+`npm run dev` runs the whole control plane on your machine: the Worker, the Durable Objects, the queue, the workflows, D1, and R2. Outbound calls to the sandbox provider, GitHub, and Claude work from localhost. Only Slack and Linear need a tunnel, because they must send webhooks to you.
 
 With `DEV_MODE=true` in `.dev.vars`, requests to `localhost` skip sign-in. To test accounts locally, open the console on `http://127.0.0.1:5173` instead: dev mode does not apply there. The sign-up and reset pages then show the email link on the page, and the terminal prints it. Never set `DEV_MODE` in `wrangler.jsonc` or in production.
 
@@ -73,17 +73,17 @@ Start a task from the form on the Tasks page. This tests the queue, `TaskAgent`,
 
 ### Level 2: the real pipeline, without Slack or Linear
 
-This level creates real boat.dev VMs and uses your Claude seat.
+This level creates real sandboxes and uses your Claude seat.
 
 **Caution:** Use a test repo. Robin pushes branches and opens real PRs on it.
 
 1. Create a second GitHub App for development, as in deploy step 5. Set its Setup URL to `http://localhost:5173/oauth/github/callback`. Put its slug in `.dev.vars` as `GITHUB_APP_SLUG`, and its ID and private key in `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`.
 2. Run `npm run dev` and open `http://localhost:5173`. The setup guide opens.
-3. Install the GitHub App on the test repo. Add the Claude token and the boat.dev key. Add the repo, and click **Build snapshot**. The build takes some minutes.
+3. Install the GitHub App on the test repo. Add the Claude token, pick the sandbox provider, and add its API key. Add the repo, and click **Build snapshot**. The build takes some minutes.
 4. Press `C` (or click **New task**) and start a task, for example `explain how the login flow works` or `fix the typo in the README`.
 5. Open the task. You can see the live log and the subagent tree, click **Shall I fix**, read the diff in **Changes**, and send review comments.
 
-**Caution:** The workflows run only while `npm run dev` runs. If you stop it during a task, the boat.dev VM keeps running and costs money. Delete leftover VMs in the boat.dev dashboard.
+**Caution:** The workflows run only while `npm run dev` runs. If you stop it during a task, the sandbox keeps running and costs money. Delete leftover sandboxes in the provider's dashboard.
 
 ### Level 3: Slack and Linear
 

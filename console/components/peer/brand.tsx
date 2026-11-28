@@ -49,6 +49,25 @@ export function GitHubIcon({ className }: { className?: string }) {
   );
 }
 
+export function BoatIcon({ className }: { className?: string }) {
+  return <img src="/brands/boat.svg" alt="" draggable={false} className={cn("size-3.5 shrink-0 select-none object-contain", className)} />;
+}
+
+// A mask paints the transparent Daytona mark in the text color, so it works in both themes.
+export function DaytonaIcon({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("inline-block size-3.5 shrink-0 bg-current", className)}
+      style={{ maskImage: "url(/brands/daytona.png)", maskSize: "contain", WebkitMaskImage: "url(/brands/daytona.png)", WebkitMaskSize: "contain" }}
+    />
+  );
+}
+
+export function SandboxIcon({ provider, className }: { provider: "boat" | "daytona"; className?: string }) {
+  return provider === "daytona" ? <DaytonaIcon className={className} /> : <BoatIcon className={className} />;
+}
+
 export function SourceIcon({ source, className }: { source: string; className?: string }) {
   if (source === "slack") return <SlackIcon className={className} />;
   if (source === "linear") return <LinearIcon className={className} />;

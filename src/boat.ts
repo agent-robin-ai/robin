@@ -3,9 +3,11 @@
 const BASE = "https://boat.dev/api/v1";
 const TRIAL_TTL = 2 * 3600;
 
+import type { ProcessStatus, Sandbox, SnapshotState } from "./sandbox";
+
 export type CommandResult = { exitCode: number | null; stdout: string; stderr: string; timedOut: boolean };
 
-export class Boat {
+export class Boat implements Sandbox {
   constructor(private key: string) {}
 
   private async call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
@@ -28,8 +30,9 @@ export class Boat {
   }
 
   // `from` is a saved snapshot name. Secrets never go in `env`: forks and snapshots inherit it.
-  async create(opts: { from?: string; type?: string; name?: string; ttlSeconds?: number | null; idempotencyKey?: string }) {
-    const { idempotencyKey, ...body } = opts;
+  async create(opts: { from?: string; name: string; ttlSeconds: number | null; idempotencyKey?: string }) {
+    const { idempotencyKey, ...rest } = opts;
+    const body = { type: "default", ...rest };
     const post = async (b: typeof body, key?: string) =>
       (await this.call<{ sandbox: { id: string } }>("POST", "/sandboxes", b, key ? { "Idempotency-Key": key } : {})).sandbox.id;
     try {
@@ -44,6 +47,10 @@ export class Boat {
   async state(id: string): Promise<string> {
     const r = await this.call<{ sandbox: { state: string } }>("GET", `/sandboxes/${id}`);
     return r.sandbox.state;
+  }
+
+  async ready(id: string) {
+    return ["ready", "idle", "running"].includes(await this.state(id));
   }
 
   async waitReady(id: string, timeoutMs = 5 * 60_000) {
@@ -61,16 +68,17 @@ export class Boat {
     return this.call("POST", `/sandboxes/${id}/commands`, { command, timeoutSeconds });
   }
 
-  async start(id: string, command: string): Promise<number> {
+  async start(id: string, command: string): Promise<string> {
     const r = await this.call<{ processId: number }>("POST", `/sandboxes/${id}/commands`, { command, detached: true });
-    return r.processId;
+    return String(r.processId);
   }
 
-  status(id: string, processId: number, stdoutOffset: number) {
-    return this.call<{ running: boolean; exitCode: number | null; stdout: string; stderr: string; stdoutNextOffset: number }>(
-      "GET",
-      `/sandboxes/${id}/commands/${processId}?stdoutOffset=${stdoutOffset}&stderrOffset=0`,
-    );
+  status(id: string, processId: string, stdoutOffset: number): Promise<ProcessStatus> {
+    return this.call("GET", `/sandboxes/${id}/commands/${processId}?stdoutOffset=${stdoutOffset}&stderrOffset=0`);
+  }
+
+  async kill(id: string, processId: string) {
+    await this.exec(id, `kill ${Number(processId)} || true`, 10);
   }
 
   async writeFile(id: string, path: string, content: string): Promise<void> {
@@ -81,9 +89,10 @@ export class Boat {
     await this.call("POST", "/saved-snapshots", { sandboxId: id, name });
   }
 
-  async snapshotStatus(name: string): Promise<string> {
+  async snapshotStatus(name: string): Promise<SnapshotState> {
     const r = await this.call<any>("GET", `/saved-snapshots/${encodeURIComponent(name)}`);
-    return r.status ?? r.snapshot?.status ?? r.savedSnapshot?.status ?? "unknown";
+    const st = r.status ?? r.snapshot?.status ?? r.savedSnapshot?.status;
+    return st === "ready" ? "ready" : st === "failed" || st === "error" ? "failed" : "pending";
   }
 
   async deleteSnapshot(name: string) {

@@ -1,6 +1,7 @@
 import { getAgentByName, routeAgentRequest } from "agents";
 import { taskIdFor, type PeerEvent } from "./events";
 import { currentUser, handleAuth, type User } from "./auth";
+import { PROVIDERS, SECRET_OF, providerId, type ProviderId } from "./sandbox";
 import { SECRET_KEYS, getSetting, listRepos, setSecret, setSetting, type SecretKey } from "./settings";
 import { getInstallation, installationRepos } from "./github";
 
@@ -27,7 +28,9 @@ async function setupState(env: Env) {
   const s = (k: string) => getSetting(env, k);
   const secrets = Object.fromEntries(await Promise.all(SECRET_KEYS.map(async (k) => [k, !!(await s(k))])));
   const repos = await listRepos(env);
+  const provider = await providerId(env);
   const state = {
+    sandbox: { provider },
     github: { account: await s("github_account"), appSlug: env.GITHUB_APP_SLUG, configured: !!env.GITHUB_APP_ID },
     slack: { team: await s("slack_team"), configured: !!env.SLACK_CLIENT_ID },
     linear: { org: await s("linear_org"), configured: !!env.LINEAR_CLIENT_ID },
@@ -41,7 +44,7 @@ async function setupState(env: Env) {
   return {
     ...state,
     // Robin can run once it can reach code, run Claude, and hear from at least one source.
-    ready: !!state.github.account && secrets.claude_token && secrets.boat_api_key && repos.some((r) => r.snapshot) && !!(state.slack.team || state.linear.org),
+    ready: !!state.github.account && secrets.claude_token && secrets[SECRET_OF[provider]] && repos.some((r) => r.snapshot) && !!(state.slack.team || state.linear.org),
   };
 }
 
@@ -102,6 +105,16 @@ async function api(req: Request, env: Env, url: URL, user: User): Promise<Respon
   if (route("POST", /^\/setup\/secret$/)) {
     if (!SECRET_KEYS.includes(body.key) || typeof body.value !== "string" || !body.value.trim()) throw new HttpError(400, "Enter a value.");
     await setSecret(env, body.key as SecretKey, body.value.trim());
+    return json({ ok: true });
+  }
+
+  if (route("POST", /^\/setup\/sandbox$/)) {
+    if (!PROVIDERS.includes(body.provider)) throw new HttpError(400, "Pick boat.dev or Daytona.");
+    if (body.provider !== (await providerId(env))) {
+      await setSetting(env, "sandbox_provider", body.provider as ProviderId);
+      // Snapshots belong to one provider; tasks need a new one from the new provider.
+      await env.DB.prepare("UPDATE repos SET snapshot = NULL, snapshot_at = NULL").run();
+    }
     return json({ ok: true });
   }
 

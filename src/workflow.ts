@@ -1,6 +1,7 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { AgentWorkflow, type AgentWorkflowEvent, type AgentWorkflowStep } from "agents/workflows";
-import { Boat, shq } from "./boat";
+import { shq } from "./boat";
+import { sandboxFor, type Sandbox } from "./sandbox";
 import { splitCompleteLines } from "./events";
 import { getSecret, listRepos, repoDir } from "./settings";
 import { linkPrs, openPr, repoToken } from "./github";
@@ -14,10 +15,10 @@ const STEP = { retries: { limit: 3, delay: "5 seconds", backoff: "exponential" }
 const envFile = (vars: Record<string, string>) =>
   Object.entries(vars).map(([k, v]) => `export ${k}=${shq(v)}`).join("\n") + "\n";
 
-// Long processes in boat.dev: start detached, then poll output in short durable steps (a step may run 30 min max).
+// Long processes in the VM: start detached, then poll output in short durable steps (a step may run 30 min max).
 async function runDetached(
   step: WorkflowStep,
-  boat: Boat,
+  boat: Sandbox,
   vm: string,
   label: string,
   command: string,
@@ -39,7 +40,7 @@ async function runDetached(
     if (r.done) return r;
     await step.sleep(`${label}:wait:${i}`, POLL);
   }
-  await step.do(`${label}:kill`, () => boat.exec(vm, `kill ${pid} || true`, 10));
+  await step.do(`${label}:kill`, () => boat.kill(vm, pid));
   throw new Error(`${label} ran longer than 3 hours and was stopped`);
 }
 
@@ -54,7 +55,7 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
       await agent.setStatus((await agent.info())!.status, { sessionId: undefined });
       return (await agent.info())!;
     });
-    const boat = new Boat(await step.do("boat-key", () => getSecret(this.env, "boat_api_key")));
+    const boat = await sandboxFor(this.env);
     let vm = "";
     // Older sessions stored one PR in prUrl; newer ones keep a PR per repo.
     let prs: Record<string, string> = { ...(s.prUrl && s.repo ? { [s.repo]: s.prUrl } : {}), ...(s.prs ?? {}) };
@@ -72,7 +73,7 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
       const sid = hasSession ? await step.do(`${label}:session`, async () => (await agent.info())!.sessionId ?? "") : "";
       const readOnly = stage === "triage" || stage === "docs";
       const cmd = [
-        "set -a; . ~/.robin/claude.env; set +a; cd ~/work &&",
+        'export PATH="$HOME/.local/bin:$PATH"; set -a; . ~/.robin/claude.env; set +a; cd ~/work &&',
         `claude -p "$(cat ~/.robin/prompt-${label}.md)" --output-format stream-json --verbose --dangerously-skip-permissions`,
         sid ? `--resume ${shq(sid)}` : "",
         readOnly ? "--disallowedTools Edit Write NotebookEdit" : "",
@@ -178,7 +179,7 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
       });
 
       vm = await step.do("vm", STEP, async () => {
-        const id = await boat.create({ from: primary.snapshot!, type: "default", ttlSeconds: null, name: `robin-${s.branch}`, idempotencyKey: this.workflowId });
+        const id = await boat.create({ from: primary.snapshot!, ttlSeconds: null, name: `robin-${s.branch}`, idempotencyKey: this.workflowId });
         await boat.waitReady(id);
         return id;
       });
@@ -281,7 +282,7 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
     }
   }
 
-  private async finish(step: AgentWorkflowStep, agent: TaskWorkflow["agent"], boat: Boat, vm: string, status: "done" | "failed") {
+  private async finish(step: AgentWorkflowStep, agent: TaskWorkflow["agent"], boat: Sandbox, vm: string, status: "done" | "failed") {
     // Save the diff first, so the Changes tab still works after the VM is gone.
     if (vm) await step.do("finish:diff", STEP, () => agent.captureDiff().catch(() => {}));
     await step.do("finish", STEP, async () => {
@@ -293,7 +294,7 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
   }
 }
 
-// Nightly (and on demand from Setup): clone, install, save a boat.dev snapshot that tasks fork from.
+// Nightly (and on demand from Setup): clone, install, save a VM snapshot that tasks fork from.
 export class SnapshotWorkflow extends WorkflowEntrypoint<Env, { repo: string }> {
   async run(event: WorkflowEvent<{ repo: string }>, step: WorkflowStep) {
     const repo = await step.do("repo", async () => {
@@ -301,9 +302,9 @@ export class SnapshotWorkflow extends WorkflowEntrypoint<Env, { repo: string }> 
       if (!r) throw new Error(`Unknown repo ${event.payload.repo}`);
       return r;
     });
-    const boat = new Boat(await step.do("boat-key", () => getSecret(this.env, "boat_api_key")));
+    const boat = await sandboxFor(this.env);
     const vm = await step.do("vm", STEP, async () => {
-      const id = await boat.create({ type: "default", ttlSeconds: 2 * 3600, name: `robin-snapshot-${repo.name.replace("/", "-")}`, idempotencyKey: event.instanceId });
+      const id = await boat.create({ ttlSeconds: 2 * 3600, name: `robin-snapshot-${repo.name.replace("/", "-")}`, idempotencyKey: event.instanceId });
       await boat.waitReady(id);
       return id;
     });
@@ -319,18 +320,23 @@ export class SnapshotWorkflow extends WorkflowEntrypoint<Env, { repo: string }> 
         );
         if (r.exitCode !== 0) throw new Error(`clone failed: ${r.stderr.slice(-1000)}`);
       });
+      // boat.dev images ship Claude Code; Daytona's default image does not.
+      await step.do("claude-code", STEP, async () => {
+        const r = await boat.exec(vm, 'export PATH="$HOME/.local/bin:$PATH"; command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash', 600);
+        if (r.exitCode !== 0) throw new Error(`Claude Code install failed: ${r.stderr.slice(-1000)}`);
+      });
       if (repo.setup_command.trim()) {
         const r = await runDetached(step, boat, vm, "setup", `cd ~/repo && (${repo.setup_command}) 2>&1`, async () => {});
         if (r.exitCode !== 0) throw new Error(`setup command failed with exit code ${r.exitCode}`);
       }
       await step.do("scrub", STEP, () => boat.exec(vm, "rm -f ~/.robin/gh.env; history -c || true", 30));
 
-      const name = `peer-${repo.name.replace("/", "-")}-${Date.now()}`;
+      const name = `robin-${repo.name.replace("/", "-")}-${Date.now()}`;
       await step.do("save", STEP, () => boat.saveSnapshot(vm, name));
       for (let i = 0; i < 120; i++) {
         const st = await step.do(`save:poll:${i}`, () => boat.snapshotStatus(name));
         if (st === "ready") break;
-        if (st === "failed" || st === "error") throw new Error(`snapshot ${name} is ${st}`);
+        if (st === "failed") throw new Error(`snapshot ${name} is ${st}`);
         await step.sleep(`save:wait:${i}`, "15 seconds");
       }
       await step.do("record", async () => {

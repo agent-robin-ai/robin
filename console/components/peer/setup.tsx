@@ -9,7 +9,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { api, useApi, type Repo, type SetupState } from "@/lib/api";
 import { age } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { GitHubIcon, LinearIcon, SlackIcon } from "./brand";
+import { GitHubIcon, LinearIcon, SandboxIcon, SlackIcon } from "./brand";
 
 type Props = { setup: SetupState; reload: () => void };
 
@@ -37,9 +37,15 @@ function items(s: SetupState, reload: () => void): Item[] {
       body: <GitHubSetup setup={s} reload={reload} />,
     },
     {
-      key: "agent", icon: <KeyRound className="size-3.5" />, title: "Claude and sandbox", done: s.secrets.claude_token && s.secrets.boat_api_key,
-      summary: s.secrets.claude_token && s.secrets.boat_api_key ? "Claude token and boat.dev key saved" : "Add the Claude token and the boat.dev key",
+      key: "agent", icon: <KeyRound className="size-3.5" />, title: "Claude Code", done: s.secrets.claude_token,
+      summary: s.secrets.claude_token ? "Token saved" : "Add the token that Robin runs Claude Code with",
       body: <CredentialsSetup setup={s} reload={reload} />,
+    },
+    {
+      key: "sandbox", icon: <SandboxIcon provider={s.sandbox.provider} className="size-3.5" />, title: "Sandbox",
+      done: s.secrets[SANDBOXES[s.sandbox.provider].secret],
+      summary: `${SANDBOXES[s.sandbox.provider].name}${s.secrets[SANDBOXES[s.sandbox.provider].secret] ? " · API key saved" : " · add the API key"}`,
+      body: <SandboxSetup setup={s} reload={reload} />,
     },
     {
       key: "repos", icon: <FolderGit2 className="size-3.5" />, title: "Repositories", done: s.repos.some((r) => r.snapshot),
@@ -148,7 +154,7 @@ export function GitHubSetup({ setup }: Props) {
   );
 }
 
-function SecretField({ k, label, help, set, reload }: { k: "claude_token" | "boat_api_key"; label: string; help: ReactNode; set: boolean; reload: () => void }) {
+function SecretField({ k, label, help, set, reload }: { k: keyof SetupState["secrets"]; label: string; help: ReactNode; set: boolean; reload: () => void }) {
   const [v, setV] = useState("");
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -177,10 +183,44 @@ export function CredentialsSetup({ setup, reload }: Props) {
         k="claude_token" label="Claude Code token" set={setup.secrets.claude_token} reload={reload}
         help={<>On a machine signed in to the team seat that Robin uses, run <Code>claude setup-token</Code>. Robin encrypts the token and never shows it again.</>}
       />
-      <SecretField
-        k="boat_api_key" label="boat.dev API key" set={setup.secrets.boat_api_key} reload={reload}
-        help={<>Run <Code>boat api-key create peer</Code>, or create one in the <a className="underline underline-offset-2" href="https://boat.dev/dashboard" target="_blank" rel="noreferrer">boat.dev dashboard</a>.</>}
-      />
+    </div>
+  );
+}
+
+const SANDBOXES = {
+  boat: {
+    name: "boat.dev", secret: "boat_api_key", blurb: "Full Ubuntu VMs with Docker. Claude Code is preinstalled.",
+    help: <>Run <Code>boat api-key create robin</Code>, or create one in the <a className="underline underline-offset-2" href="https://boat.dev/dashboard" target="_blank" rel="noreferrer">boat.dev dashboard</a>.</>,
+  },
+  daytona: {
+    name: "Daytona", secret: "daytona_api_key", blurb: "Fast sandboxes. Robin installs Claude Code in the snapshot.",
+    help: <>Create one in the <a className="underline underline-offset-2" href="https://app.daytona.io/dashboard/keys" target="_blank" rel="noreferrer">Daytona dashboard</a> → <b>API Keys</b>, with the sandbox and snapshot permissions.</>,
+  },
+} as const;
+
+export function SandboxSetup({ setup, reload }: Props) {
+  const current = setup.sandbox.provider;
+  const pick = async (provider: keyof typeof SANDBOXES) => {
+    if (provider === current) return;
+    // Snapshots belong to one provider, so the server clears them on a switch.
+    if (setup.repos.some((r) => r.snapshot) && !confirm(`Switch to ${SANDBOXES[provider].name}? Robin will need a new snapshot of each repo.`)) return;
+    await run(api("/setup/sandbox", { body: { provider } }), `Sandbox: ${SANDBOXES[provider].name}`, reload);
+  };
+  const p = SANDBOXES[current];
+  return (
+    <div className="space-y-4">
+      <div role="radiogroup" aria-label="Sandbox provider" className="grid grid-cols-2 gap-2">
+        {(Object.keys(SANDBOXES) as (keyof typeof SANDBOXES)[]).map((id) => (
+          <button
+            key={id} role="radio" aria-checked={id === current} onClick={() => pick(id)}
+            className={cn("flex flex-col gap-1.5 rounded-lg border p-3 text-left transition-colors hover:bg-muted/50", id === current && "border-ring ring-3 ring-ring/20")}
+          >
+            <span className="flex items-center gap-2 text-[13px] font-medium"><SandboxIcon provider={id} className="size-4" /> {SANDBOXES[id].name}</span>
+            <span className="text-[12px] leading-snug text-muted-foreground">{SANDBOXES[id].blurb}</span>
+          </button>
+        ))}
+      </div>
+      <SecretField key={current} k={p.secret} label={`${p.name} API key`} set={setup.secrets[p.secret]} reload={reload} help={p.help} />
     </div>
   );
 }
