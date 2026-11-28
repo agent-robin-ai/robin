@@ -57,6 +57,7 @@ export type ChangedFile = { repo: string; path: string; status: "A" | "M" | "D";
 export class TaskAgent extends Agent<Env, TaskState> {
   onStart() {
     this.sql`CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, stage TEXT, event TEXT)`;
+    this.sql`CREATE TABLE IF NOT EXISTS vmlines (run TEXT PRIMARY KEY, next INTEGER)`;
     this.sql`CREATE TABLE IF NOT EXISTS orch (id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT)`;
     this.sql`CREATE TABLE IF NOT EXISTS diff (repo TEXT, path TEXT, status TEXT, original TEXT, modified TEXT, additions INTEGER, deletions INTEGER, PRIMARY KEY (repo, path))`;
   }
@@ -319,6 +320,18 @@ export class TaskAgent extends Agent<Env, TaskState> {
       const id = this.sql<{ id: number }>`SELECT last_insert_rowid() AS id`[0].id;
       this.broadcast(JSON.stringify({ type: "log", row: { id, at, stage, event } satisfies LogRow }));
     }
+  }
+
+  // Output pushed by the VM (see vmhook.ts). `from` is the index of the first line; a retried batch is not stored twice.
+  vmLines(instanceId: string, label: string, from: number, text: string) {
+    if (!this.state?.id) return;
+    const run = `${instanceId}|${label}`;
+    const lines = text.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    const next = this.sql<{ next: number }>`SELECT next FROM vmlines WHERE run = ${run}`[0]?.next ?? 0;
+    const fresh = lines.slice(Math.max(0, next - from)).filter((l) => l.trim());
+    if (fresh.length) this.ingest(label, fresh);
+    this.sql`INSERT INTO vmlines (run, next) VALUES (${run}, ${Math.max(next, from + lines.length)}) ON CONFLICT(run) DO UPDATE SET next = excluded.next`;
   }
 
   lastResult(stage: string): string {

@@ -11,7 +11,7 @@
   "keep_names": true,
   "assets": {
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/webhooks/*", "/oauth/*", "/agents/*", "/auth/*"]
+    "run_worker_first": ["/api/*", "/webhooks/*", "/hooks/*", "/oauth/*", "/agents/*", "/auth/*"]
   },
   "vars": {
     // Must match the route above (no slash at the end).

@@ -34,10 +34,19 @@ export async function providerId(env: Env): Promise<ProviderId> {
   return (await getSetting(env, "sandbox_provider")) === "daytona" ? "daytona" : "boat";
 }
 
-export async function sandboxFor(env: Env): Promise<Sandbox> {
-  const id = await providerId(env);
-  const key = await getSecret(env, SECRET_OF[id]);
-  return id === "daytona" ? new Daytona(key) : new Boat(key);
+// Cached for a minute: a workflow runs this again after every sleep, and each D1 read is a subrequest.
+let cached: { until: number; box: Promise<Sandbox> } | null = null;
+
+export function sandboxFor(env: Env): Promise<Sandbox> {
+  if (cached && cached.until > Date.now()) return cached.box;
+  const box = (async () => {
+    const id = await providerId(env);
+    const key = await getSecret(env, SECRET_OF[id]);
+    return id === "daytona" ? new Daytona(key) : new Boat(key);
+  })();
+  cached = { until: Date.now() + 60_000, box };
+  box.catch(() => (cached = null));
+  return box;
 }
 
 // ---------------- Daytona (https://www.daytona.io/docs) ----------------

@@ -2,6 +2,7 @@ import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloud
 import { AgentWorkflow, type AgentWorkflowEvent, type AgentWorkflowStep } from "agents/workflows";
 import { shq } from "./boat";
 import { sandboxFor, type Sandbox } from "./sandbox";
+import { RUN_SH, doneEvent, hookToken, hookUrl, type HookTarget } from "./vmhook";
 import { splitCompleteLines } from "./events";
 import { getSecret, listRepos, repoDir } from "./settings";
 import { botIdentity, linkPrs, openPr, repoToken } from "./github";
@@ -15,15 +16,34 @@ const STEP = { retries: { limit: 3, delay: "5 seconds", backoff: "exponential" }
 const envFile = (vars: Record<string, string>) =>
   Object.entries(vars).map(([k, v]) => `export ${k}=${shq(v)}`).join("\n") + "\n";
 
-// Long processes in the VM: start detached, then poll output in short durable steps (a step may run 30 min max).
+// Long processes in the VM. With a public URL the VM pushes its output and the workflow waits for "done",
+// which costs almost no subrequests; local dev cannot be reached from the VM, so it polls instead.
 async function runDetached(
   step: WorkflowStep,
+  env: Env,
   boat: Sandbox,
   vm: string,
   label: string,
   command: string,
   onLines: (lines: string[]) => Promise<unknown>,
+  hook: HookTarget,
 ) {
+  if (!env.PUBLIC_URL.includes("localhost")) {
+    const file = `.robin/cmd-${doneEvent(label)}.sh`;
+    const pid = await step.do(`${label}:start`, STEP, async () => {
+      await boat.writeFile(vm, ".robin/run.sh", RUN_SH);
+      await boat.writeFile(vm, file, command);
+      return boat.start(vm, `bash ~/.robin/run.sh ${shq(hookUrl(env, hook, label))} ${shq(await hookToken(env, hook, label))} ~/${file}`);
+    });
+    try {
+      const ev = (await step.waitForEvent(`${label}:done`, { type: doneEvent(label), timeout: "3 hours" })) as any;
+      return { done: true, exitCode: ev.payload.exitCode as number | null, stderr: String(ev.payload.stderr ?? "").slice(-2000) };
+    } catch {
+      await step.do(`${label}:kill`, () => boat.kill(vm, pid));
+      throw new Error(`${label} ran longer than 3 hours and was stopped`);
+    }
+  }
+
   const pid = await step.do(`${label}:start`, STEP, () => boat.start(vm, command));
   let offset = 0;
   for (let i = 0; i < MAX_POLLS; i++) {
@@ -80,7 +100,7 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
         // Headless runs end when Claude answers; loop and scheduling tools only confuse the thread.
         `--disallowedTools ScheduleWakeup Monitor CronCreate CronDelete CronList RemoteTrigger PushNotification${readOnly ? " Edit Write NotebookEdit" : ""}`,
       ].join(" ");
-      const r = await runDetached(step, boat, vm, label, cmd, (lines) => agent.ingest(label, lines));
+      const r = await runDetached(step, this.env, boat, vm, label, cmd, (lines) => agent.ingest(label, lines), { wf: "task", id: this.workflowId, task: s.id });
       const result = await step.do(`${label}:result`, () => agent.lastResult(label));
       if (r.exitCode !== 0 && !result) throw new Error(`Claude exited with ${r.exitCode}: ${r.stderr}`);
       hasSession = true;
@@ -122,7 +142,7 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
               `[ -d ${r.dir}/.git ] || (git clone --branch ${shq(r.base)} "https://x-access-token:$GH_TOKEN@github.com/${r.name}.git" ${r.dir} && git -C ${r.dir} remote set-url origin https://github.com/${r.name}.git)`),
           );
           if (r.setup.trim()) {
-            const out = await runDetached(step, boat, vm, `${label}:setup:${r.name}`, `cd ${r.dir} && (${r.setup}) 2>&1`, async () => {});
+            const out = await runDetached(step, this.env, boat, vm, `${label}:setup:${r.name}`, `cd ${r.dir} && (${r.setup}) 2>&1`, async () => {}, { wf: "task", id: this.workflowId });
             if (out.exitCode !== 0) await step.do(`${label}:setup-warn:${r.name}`, () => agent.say(`The setup command for \`${r.name}\` failed (exit ${out.exitCode}). I will continue, but its tests may not run.`));
           }
         }
@@ -342,7 +362,7 @@ export class SnapshotWorkflow extends WorkflowEntrypoint<Env, { repo: string }> 
         if (r.exitCode !== 0) throw new Error(`Claude Code install failed: ${r.stderr.slice(-1000)}`);
       });
       if (repo.setup_command.trim()) {
-        const r = await runDetached(step, boat, vm, "setup", `cd ~/repo && (${repo.setup_command}) 2>&1`, async () => {});
+        const r = await runDetached(step, this.env, boat, vm, "setup", `cd ~/repo && (${repo.setup_command}) 2>&1`, async () => {}, { wf: "snapshot", id: event.instanceId });
         if (r.exitCode !== 0) throw new Error(`setup command failed with exit code ${r.exitCode}`);
       }
       await step.do("scrub", STEP, () => boat.exec(vm, "rm -f ~/.robin/gh.env; history -c || true", 30));

@@ -5,6 +5,8 @@ import { PROVIDERS, SECRET_OF, providerId, type ProviderId } from "./sandbox";
 import { SECRET_KEYS, getSetting, listRepos, setSecret, setSetting, type SecretKey } from "./settings";
 import { getInstallation, installationRepos } from "./github";
 import { describeError, sendAlert } from "./alerts";
+import { digestWindow, quote, repoBadge } from "./demo-bugs";
+import { handleVmHook } from "./vmhook";
 
 export { Ingress } from "./ingress";
 export { TaskAgent } from "./task";
@@ -60,6 +62,11 @@ async function api(req: Request, env: Env, url: URL, user: User): Promise<Respon
 
   // Throws a test error: it goes to the Slack alert webhook, so the alert → Robin triage path can be tried.
   if (route("GET", /^\/debug\/test-error$/)) testError(user);
+
+  // Demo endpoints for the alert flow; see src/demo-bugs.ts.
+  if (route("GET", /^\/demo\/pricing$/)) return json(quote(url.searchParams.get("plan") ?? "Team", Number(url.searchParams.get("seats") ?? 5)));
+  if (route("GET", /^\/demo\/digest$/)) return json(digestWindow(url.searchParams.get("since") ?? "", Number(url.searchParams.get("days") ?? 7)));
+  if (route("GET", /^\/demo\/badge$/)) return json(repoBadge(url.searchParams.get("repo") ?? "agent-robin-ai/robin"));
 
   if (route("GET", /^\/tasks$/)) {
     const { results } = await env.DB.prepare("SELECT * FROM tasks ORDER BY updated_at DESC LIMIT 500").all();
@@ -186,6 +193,8 @@ const handler = {
 
     // Slack and Linear sign their webhooks; the adapters verify them.
     if (p.startsWith("/webhooks/")) return (await getAgentByName(env.Ingress, "main")).fetch(req);
+    // The VM signs each push with its run's token (see vmhook.ts), so this route needs no user.
+    if (p === "/hooks/vm" && req.method === "POST") return handleVmHook(req, env);
 
     // JSON-only POSTs: a cross-site HTML form cannot send application/json without a CORS preflight.
     if (req.method !== "GET" && req.method !== "HEAD" && (p.startsWith("/api/") || p.startsWith("/auth/")) && !req.headers.get("Content-Type")?.includes("application/json") && req.method !== "DELETE") {
