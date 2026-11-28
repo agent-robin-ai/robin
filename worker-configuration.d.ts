@@ -21,6 +21,7 @@ interface __BaseEnv_Env {
 	GITHUB_APP_SLUG: string;
 	GITHUB_APP_ID: string;
 	GITHUB_APP_PRIVATE_KEY: string;
+	GITHUB_WEBHOOK_SECRET: string;
 	Ingress: DurableObjectNamespace<import("./src/index").Ingress>;
 	TaskAgent: DurableObjectNamespace<import("./src/index").TaskAgent>;
 	Sessions: DurableObjectNamespace<import("./src/index").Sessions>;
@@ -39,7 +40,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "ALLOWED_EMAIL_DOMAINS" | "EMAIL_FROM" | "DEV_MODE" | "PUBLIC_URL" | "ENCRYPTION_KEY" | "SLACK_SIGNING_SECRET" | "SLACK_CLIENT_ID" | "SLACK_CLIENT_SECRET" | "LINEAR_CLIENT_ID" | "LINEAR_CLIENT_SECRET" | "LINEAR_WEBHOOK_SECRET" | "GITHUB_APP_SLUG" | "GITHUB_APP_ID" | "GITHUB_APP_PRIVATE_KEY">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "ALLOWED_EMAIL_DOMAINS" | "EMAIL_FROM" | "DEV_MODE" | "PUBLIC_URL" | "ENCRYPTION_KEY" | "SLACK_SIGNING_SECRET" | "SLACK_CLIENT_ID" | "SLACK_CLIENT_SECRET" | "LINEAR_CLIENT_ID" | "LINEAR_CLIENT_SECRET" | "LINEAR_WEBHOOK_SECRET" | "GITHUB_APP_SLUG" | "GITHUB_APP_ID" | "GITHUB_APP_PRIVATE_KEY" | "GITHUB_WEBHOOK_SECRET">> {}
 }
 declare module "*.txt" {
 	const value: string;

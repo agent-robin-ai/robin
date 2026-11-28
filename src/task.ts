@@ -5,6 +5,7 @@ import { getSecret, listRepos, pickRepos, repoDir, repoMentions } from "./settin
 import { shq } from "./boat";
 import { sandboxFor } from "./sandbox";
 import { sessionsChanged } from "./sessions";
+import { withoutClosedPrs } from "./githubhook";
 import type { Button } from "./ingress";
 import { orchestrate, type VmMode } from "./orchestrator";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -45,6 +46,7 @@ export type TaskState = {
   diffFiles?: number; // files saved in the diff table, so Changes works without a VM
   prs?: Record<string, string>; // PR URL per repo
   prTitles?: Record<string, string>; // PR title per repo
+  closedPrs?: string[]; // PR URLs GitHub reported closed or merged (see githubhook.ts)
   orchSeen?: number; // last log row the orchestrator has seen
 };
 
@@ -79,7 +81,7 @@ export class TaskAgent extends Agent<Env, TaskState> {
   private async save(patch: Partial<TaskState>) {
     // A workflow step that finishes after a delete must not bring the session back.
     if (!this.state?.id) return;
-    const s = { ...this.state, ...patch };
+    const s = withoutClosedPrs({ ...this.state, ...patch });
     this.setState(s);
     await this.env.DB.prepare(
       `INSERT INTO tasks (id, title, source, kind, status, repo, pr_url, created_at, updated_at)
@@ -280,6 +282,16 @@ export class TaskAgent extends Agent<Env, TaskState> {
 
   async setStatus(status: Status, patch: Partial<TaskState> = {}) {
     await this.save({ ...patch, status });
+  }
+
+  // ---- Called by the GitHub webhook (githubhook.ts) ----
+
+  // save() drops the PR; with no open PR left, "PR open" becomes "done".
+  async prClosed(url: string, merged: boolean) {
+    const s = this.state;
+    if (!s?.id || s.closedPrs?.includes(url)) return;
+    console.log("pr closed", this.name, url, merged ? "merged" : "not merged");
+    await this.save({ closedPrs: [...(s.closedPrs ?? []), url] });
   }
 
   // Every thread reply is also logged, so the console shows the conversation. Console sessions have no thread.

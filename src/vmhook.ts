@@ -1,6 +1,7 @@
 // The VM pushes command output to Robin, and the workflow waits for a "done" event instead of polling.
 // Incoming requests are not subrequests, so a long task costs the workflow almost none.
 import { getAgentByName } from "agents";
+import { sameToken } from "./githubhook";
 
 export type HookTarget = { wf: "task" | "snapshot"; id: string; task?: string };
 
@@ -11,14 +12,6 @@ const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16)
 export async function hookToken(env: Env, t: HookTarget, label: string) {
   const key = await crypto.subtle.importKey("raw", enc.encode(`vm-hook:${env.ENCRYPTION_KEY}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return hex(await crypto.subtle.sign("HMAC", key, enc.encode(`${t.wf}|${t.id}|${t.task ?? ""}|${label}`)));
-}
-
-// Constant time, so the response time does not reveal how much of a guess was right.
-function sameToken(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
 }
 
 export const doneEvent = (label: string) => `vmdone-${label.replace(/[^a-zA-Z0-9_-]/g, "-")}`.slice(0, 100);
