@@ -9,7 +9,7 @@ interface __BaseEnv_Env {
   LINEAR_WEBHOOK_SECRET: string;
   GITHUB_APP_ID: string;
   GITHUB_APP_PRIVATE_KEY: string;
-  SENTRY_DSN?: string; // errors from the Worker go to Sentry when set
+  SLACK_ALERT_WEBHOOK_URL?: string; // Slack incoming webhook for Robin's own errors
   ANTHROPIC_API_KEY?: string; // the orchestrator; without it Robin sends every message to the VM
   DEV_MODE?: string; // "true" only in .dev.vars
 }

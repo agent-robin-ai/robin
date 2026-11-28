@@ -1,10 +1,10 @@
-import * as Sentry from "@sentry/cloudflare";
 import { getAgentByName, routeAgentRequest } from "agents";
 import { taskIdFor, type PeerEvent } from "./events";
 import { currentUser, handleAuth, type User } from "./auth";
 import { PROVIDERS, SECRET_OF, providerId, type ProviderId } from "./sandbox";
 import { SECRET_KEYS, getSetting, listRepos, setSecret, setSetting, type SecretKey } from "./settings";
 import { getInstallation, installationRepos } from "./github";
+import { describeError, sendAlert } from "./alerts";
 
 export { Ingress } from "./ingress";
 export { TaskAgent } from "./task";
@@ -58,8 +58,8 @@ async function api(req: Request, env: Env, url: URL, user: User): Promise<Respon
 
   if (route("GET", /^\/me$/)) return json(user);
 
-  // Sends a test error to Sentry, so the Sentry → Slack alert → Robin triage path can be tried end to end.
-  if (route("GET", /^\/debug\/sentry-error$/)) sentryTestError(user);
+  // Throws a test error: it goes to the Slack alert webhook, so the alert → Robin triage path can be tried.
+  if (route("GET", /^\/debug\/test-error$/)) testError(user);
 
   if (route("GET", /^\/tasks$/)) {
     const { results } = await env.DB.prepare("SELECT * FROM tasks ORDER BY updated_at DESC LIMIT 500").all();
@@ -180,7 +180,7 @@ async function api(req: Request, env: Env, url: URL, user: User): Promise<Respon
 }
 
 const handler = {
-  async fetch(req, env): Promise<Response> {
+  async fetch(req, env, ctx): Promise<Response> {
     const url = new URL(req.url);
     const p = url.pathname;
 
@@ -218,7 +218,7 @@ const handler = {
       } catch (err) {
         if (err instanceof HttpError) return json({ error: err.message }, err.status);
         console.error("api error", p, err);
-        Sentry.captureException(err);
+        ctx.waitUntil(sendAlert(env, `Robin API error: ${req.method} ${p}`, describeError(err)));
         return json({ error: err instanceof Error ? err.message : String(err) }, 500);
       }
     }
@@ -254,18 +254,8 @@ const handler = {
   },
 } satisfies ExportedHandler<Env, PeerEvent>;
 
-// Without SENTRY_DSN, Sentry stays off. Logs are on by default; console warnings and errors become Sentry logs.
-export default Sentry.withSentry((env: Env) => {
-  if (!env.SENTRY_DSN) return undefined;
-  const local = env.PUBLIC_URL.includes("localhost");
-  return {
-    dsn: env.SENTRY_DSN,
-    environment: local ? "development" : "production",
-    tracesSampleRate: local ? 1.0 : 0.1,
-    integrations: [Sentry.consoleLoggingIntegration({ levels: ["warn", "error"] })],
-  };
-}, handler);
+export default handler;
 
-function sentryTestError(user: User): never {
-  throw new Error(`Sentry test error ${new Date().toISOString()}: GET /api/debug/sentry-error, requested by ${user.name}`);
+function testError(user: User): never {
+  throw new Error(`Test error from Robin: GET /api/debug/test-error, requested by ${user.name}`);
 }

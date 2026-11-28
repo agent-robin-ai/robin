@@ -218,6 +218,25 @@ npm run deploy
 
 Without these secrets, Robin runs with Slack only, and the Linear webhook answers "not configured".
 
+## Optional: send Robin's own errors to Slack
+
+Robin can post its own API errors to a Slack channel through an incoming webhook. When that channel is an alert channel, Robin triages its own errors.
+
+**Caution:** Create the webhook in a separate Slack app, not in the Robin app. Robin ignores messages from its own bot, so it would never see the alerts.
+
+1. Open <https://api.slack.com/apps> → **Create New App** → **From scratch**, for example `Robin Alerts`, in your workspace.
+2. Open **Incoming Webhooks**, turn them on, and click **Add New Webhook to Workspace**. Pick the alert channel, for example `#robin-ai-test`.
+3. Copy the webhook URL and save it:
+
+```sh
+npx wrangler secret put SLACK_ALERT_WEBHOOK_URL
+```
+
+4. In Robin, add the same channel under **Settings** → **Slack** → **Alert channels**, and invite Robin to it with `/invite @robin`.
+5. To test, open `<Robin URL>/api/debug/test-error` while signed in. The alert shows in the channel, and Robin starts a triage in its thread.
+
+Robin groups alerts with the same first line in one channel into one session. To test again, delete the earlier session in Robin.
+
 ## Troubleshooting
 
 | Symptom | Check |
