@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { Kbd } from "@/components/ui/kbd";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { PageHeader, useShell } from "@/components/peer/shell";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -508,7 +509,7 @@ function Changes({ agent, state, onSent }: { agent: Agent; state: TaskState; onS
       });
       if (pending) {
         const n = node();
-        made.push({ id: acc.addZone({ afterLineNumber: pending, heightInPx: 150, domNode: n, suppressMouseDown: true }), node: n, line: pending });
+        made.push({ id: acc.addZone({ afterLineNumber: pending, heightInPx: 164, domNode: n, suppressMouseDown: true }), node: n, line: pending });
       }
     });
     setZones(made);
@@ -732,17 +733,17 @@ function CommentBox({ width, line, onAdd, onCancel }: { width: number; line: num
   }, []);
   return (
     <div className="h-full max-w-xl py-1.5 pl-3 font-sans" style={{ width }}>
-      <div className="flex h-full flex-col rounded-lg border border-foreground/20 bg-card shadow-md">
+      <div className="flex h-full flex-col rounded-lg border border-input bg-card shadow-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
         <textarea
           ref={ref}
           value={body}
           onChange={(e) => setBody(e.target.value)}
           placeholder={`Comment on line ${line}…`}
-          className="min-h-0 flex-1 resize-none bg-transparent px-3 pt-2.5 text-[13px] leading-snug text-foreground outline-none placeholder:text-muted-foreground"
+          className="min-h-0 flex-1 resize-none bg-transparent px-3 pt-3 text-[13px] leading-snug text-foreground outline-none! placeholder:text-muted-foreground"
         />
-        <div className="flex items-center justify-between px-2 pb-2">
-          <span className="pl-1 text-[11px] text-muted-foreground">⌘↵ to add · Esc to cancel</span>
-          <div className="flex gap-1.5">
+        <div className="flex items-center justify-between gap-3 border-t px-3 py-2.5">
+          <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Kbd>⌘↵</Kbd> to add <Kbd>Esc</Kbd> to cancel</span>
+          <div className="flex gap-2">
             <Button size="xs" variant="ghost" onClick={onCancel}>Cancel</Button>
             <Button size="xs" disabled={!body.trim()} onClick={() => onAdd(body.trim())}>Add comment</Button>
           </div>

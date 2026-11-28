@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Check, ChevronDown, ChevronsUpDown, Copy, Hash, Loader2, Lock, RefreshCw, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronsUpDown, Copy, FolderGit2, Hash, KeyRound, Loader2, Lock, RefreshCw, Split, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,32 +27,32 @@ const run = async (p: Promise<unknown>, ok: string, reload?: () => void) => {
 
 // ---------------- The checklist ----------------
 
-type Item = { key: string; title: string; summary: string; done: boolean; optional?: boolean; body: ReactNode };
+type Item = { key: string; icon: ReactNode; title: string; summary: string; done: boolean; optional?: boolean; body: ReactNode };
 
 function items(s: SetupState, reload: () => void): Item[] {
   const list: Item[] = [
     {
-      key: "github", title: "GitHub", done: !!s.github.account,
+      key: "github", icon: <GitHubIcon className="size-3.5" />, title: "GitHub", done: !!s.github.account,
       summary: s.github.account ? `Installed on ${s.github.account}` : "Install the GitHub App so Robin can read code and open PRs",
       body: <GitHubSetup setup={s} reload={reload} />,
     },
     {
-      key: "agent", title: "Claude and sandbox", done: s.secrets.claude_token && s.secrets.boat_api_key,
+      key: "agent", icon: <KeyRound className="size-3.5" />, title: "Claude and sandbox", done: s.secrets.claude_token && s.secrets.boat_api_key,
       summary: s.secrets.claude_token && s.secrets.boat_api_key ? "Claude token and boat.dev key saved" : "Add the Claude token and the boat.dev key",
       body: <CredentialsSetup setup={s} reload={reload} />,
     },
     {
-      key: "repos", title: "Repositories", done: s.repos.some((r) => r.snapshot),
+      key: "repos", icon: <FolderGit2 className="size-3.5" />, title: "Repositories", done: s.repos.some((r) => r.snapshot),
       summary: s.repos.length ? `${s.repos.length} repo${s.repos.length > 1 ? "s" : ""}${s.repos.some((r) => r.snapshot) ? "" : " · snapshot not ready"}` : "Pick the repos Robin works on",
       body: <ReposSetup setup={s} reload={reload} />,
     },
     {
-      key: "slack", title: "Slack", done: !!s.slack.team, optional: !!s.linear.org,
+      key: "slack", icon: <SlackIcon className="size-3.5" />, title: "Slack", done: !!s.slack.team, optional: !!s.linear.org,
       summary: s.slack.team ? `Connected${s.alertChannels.length ? ` · ${s.alertChannels.length} alert channel${s.alertChannels.length > 1 ? "s" : ""}` : ""}` : "Mentions and alert channels",
       body: <SlackSetup setup={s} reload={reload} />,
     },
     {
-      key: "linear", title: "Linear", done: !!s.linear.org, optional: !!s.slack.team,
+      key: "linear", icon: <LinearIcon className="size-3.5" />, title: "Linear", done: !!s.linear.org, optional: !!s.slack.team,
       summary: s.linear.org ? "Connected" : "Mention or assign Robin on issues",
       body: <LinearSetup setup={s} reload={reload} />,
     },
@@ -61,7 +61,7 @@ function items(s: SetupState, reload: () => void): Item[] {
   if (s.repos.length > 1 && (s.slack.team || s.linear.org)) {
     const routed = s.repos.some((r) => r.slack_channels.length || r.linear_teams.length);
     list.push({
-      key: "routing", title: "Routing", done: routed, optional: true,
+      key: "routing", icon: <Split className="size-3.5" />, title: "Routing", done: routed, optional: true,
       summary: routed ? "Channels and teams mapped to repos" : "Tell Robin which repo each channel or team talks about",
       body: <RoutingSetup setup={s} reload={reload} />,
     });
@@ -84,9 +84,10 @@ export function SetupList({ setup, reload }: Props) {
                 {it.done ? <Check className="size-3" strokeWidth={3} /> : n + 1}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[14px] font-medium">
+                <span className="flex items-center gap-1.5 text-[14px] font-medium">
+                  {it.icon}
                   {it.title}
-                  {it.optional && !it.done && <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">optional</span>}
+                  {it.optional && !it.done && <span className="text-[12px] font-normal text-muted-foreground">optional</span>}
                 </span>
                 <span className="block truncate text-[12px] text-muted-foreground">{it.summary}</span>
               </span>

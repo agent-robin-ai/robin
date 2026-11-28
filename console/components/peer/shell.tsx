@@ -5,8 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Kbd } from "@/components/ui/kbd";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
-  DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -103,10 +102,11 @@ function SessionSidebar() {
         )}
       </SidebarContent>
       <SidebarFooter className="flex-row items-center gap-1 border-t p-2">
-        <Link to="/settings" className={cn("flex flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground", path.startsWith("/settings") && "bg-sidebar-accent text-foreground")}>
+        <Link to="/settings" className={cn("flex w-fit items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground", path.startsWith("/settings") && "bg-sidebar-accent text-foreground")}>
           <Settings className="size-3.5" /> Settings
         </Link>
-        <Shortcuts />
+        <ThemeSwitch />
+        <div className="ml-auto"><Shortcuts /></div>
       </SidebarFooter>
     </Sidebar>
   );
@@ -250,8 +250,34 @@ function Shortcuts() {
   );
 }
 
-function UserMenu({ user }: { user: User }) {
+const THEMES = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Monitor },
+] as const;
+
+function ThemeSwitch() {
   const { theme, setTheme } = useTheme();
+  return (
+    <div className="flex items-center rounded-md border p-0.5" role="radiogroup" aria-label="Theme">
+      {THEMES.map((t) => (
+        <button
+          key={t.value}
+          role="radio"
+          aria-checked={theme === t.value}
+          aria-label={t.label}
+          title={t.label}
+          onClick={() => setTheme(t.value)}
+          className={cn("grid size-6 place-items-center rounded", theme === t.value ? "bg-sidebar-accent text-foreground" : "text-muted-foreground hover:text-foreground")}
+        >
+          <t.icon className="size-3.5" />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function UserMenu({ user }: { user: User }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -267,16 +293,6 @@ function UserMenu({ user }: { user: User }) {
           <p className="text-xs text-muted-foreground">{user.email}</p>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger><Sun /> Theme</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
-            <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
-              <DropdownMenuRadioItem value="light"><Sun /> Light</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="dark"><Moon /> Dark</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="system"><Monitor /> System</DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
         <DropdownMenuItem asChild><Link to="/settings"><Settings /> Settings</Link></DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild><a href="/auth/logout"><LogOut /> Sign out</a></DropdownMenuItem>

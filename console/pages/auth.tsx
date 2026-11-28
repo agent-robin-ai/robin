@@ -35,7 +35,9 @@ function AuthCard({ title, subtitle, children, footer }: { title: string; subtit
   return (
     <div className="grid min-h-svh place-items-center bg-sidebar px-4">
       <div className="w-full max-w-sm">
-        <Wordmark className="mb-6 h-8" />
+        <div className="flex justify-center pb-6">
+          <Wordmark className="h-8" />
+        </div>
         <div className="rounded-xl border bg-background p-6 shadow-sm">
           <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
           {subtitle && <p className="mt-1 text-[13px] text-muted-foreground">{subtitle}</p>}
