@@ -78,7 +78,8 @@ export class Daytona implements Sandbox {
     const name = opts.idempotencyKey ? `${opts.name}-${opts.idempotencyKey.replace(/[^a-z0-9]/gi, "").slice(-8)}` : opts.name;
     const body = {
       name,
-      ...(opts.from ? { snapshot: opts.from } : { cpu: 2, memory: 4, disk: 10 }),
+      // Sizes come from the snapshot. A full VM (4 vCPU, 8 GiB) runs Docker and installs like boat.dev.
+      snapshot: opts.from ?? "daytona-vm-large",
       // Daytona counts inactivity in minutes; 0 turns auto-stop off.
       autoStopInterval: opts.ttlSeconds ? Math.ceil(opts.ttlSeconds / 60) : 0,
       labels: { app: "robin" },
