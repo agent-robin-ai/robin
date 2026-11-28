@@ -1,4 +1,11 @@
-# Robin
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/logo-dark.png">
+    <img src="public/logo-light.png" alt="Robin" width="280">
+  </picture>
+</p>
+
+<p align="center">An agentic SWE harness that triages, investigates, and fixes — from Slack, Linear, and its own console.</p>
 
 Robin is an agentic SWE harness. It listens to Slack and Linear.
 

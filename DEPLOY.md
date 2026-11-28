@@ -1,4 +1,8 @@
+<img src="public/icon.png" alt="" width="56" align="left">
+
 # Deploy Robin on Cloudflare with Slack
+
+<br clear="left">
 
 This guide deploys Robin on Cloudflare's free `workers.dev` domain (no custom domain) and connects it to your Slack workspace. Linear is optional and is at the end.
 
