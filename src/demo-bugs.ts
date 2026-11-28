@@ -1,5 +1,7 @@
 // Small demo endpoints for the alert flow: a failure here posts to the Slack alert channel, and Robin triages it.
 
+import { HttpError } from "./http-error.ts";
+
 type Plan = { perSeat: number; minSeats: number };
 
 const PLANS: Record<string, Plan> = {
@@ -10,9 +12,12 @@ const PLANS: Record<string, Plan> = {
 
 // GET /api/demo/pricing?plan=Team&seats=5
 export function quote(plan: string, seats: number) {
-  const p = PLANS[plan.toLowerCase()];
+  const key = Object.keys(PLANS).find((k) => k.toLowerCase() === plan.toLowerCase());
+  if (!key) throw new HttpError(400, `Unknown plan: ${plan}. Use one of ${Object.keys(PLANS).join(", ")}.`);
+  if (!Number.isInteger(seats) || seats < 1) throw new HttpError(400, "Seats must be a whole number of at least 1.");
+  const p = PLANS[key];
   const billable = Math.max(seats, p.minSeats);
-  return { plan, seats: billable, monthly: billable * p.perSeat };
+  return { plan: key, seats: billable, monthly: billable * p.perSeat };
 }
 
 // GET /api/demo/digest?since=2026-11-21&days=7

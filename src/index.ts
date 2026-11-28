@@ -7,6 +7,7 @@ import { getInstallation, installationRepos } from "./github";
 import { describeError, sendAlert } from "./alerts";
 import { digestWindow, quote, repoBadge } from "./demo-bugs";
 import { handleVmHook } from "./vmhook";
+import { HttpError } from "./http-error";
 
 export { Ingress } from "./ingress";
 export { TaskAgent } from "./task";
@@ -15,12 +16,6 @@ export { TaskWorkflow, SnapshotWorkflow } from "./workflow";
 export { ChatSdkStateAgent } from "agents/chat-sdk";
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
-
-class HttpError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
 
 async function startSnapshot(env: Env, repo: string) {
   const inst = await env.SNAPSHOT_WORKFLOW.create({ params: { repo } });
