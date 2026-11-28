@@ -83,7 +83,10 @@ async function api(req: Request, env: Env, url: URL, user: User): Promise<Respon
     const id = decodeURIComponent(m[1]);
     // Only delete sessions that exist; getAgentByName would otherwise create an empty one.
     if (!(await env.DB.prepare("SELECT 1 FROM tasks WHERE id = ?").bind(id).first())) throw new HttpError(404, "Session not found.");
-    await (await getAgentByName(env.TaskAgent, id)).remove();
+    // remove() ends with destroy(), which aborts the object; the abort can beat the RPC reply after the data is gone.
+    await (await getAgentByName(env.TaskAgent, id)).remove().catch((e: unknown) => {
+      if (!String(e).includes("destroyed")) throw e;
+    });
     return json({ ok: true });
   }
 
