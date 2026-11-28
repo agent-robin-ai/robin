@@ -27,7 +27,7 @@ Plan about one hour. Do the steps in order: later steps use values from earlier 
 ## 1. Get the code and sign in to Cloudflare
 
 ```sh
-git clone https://github.com/shashank-supergrow/robin.git
+git clone https://github.com/agent-robin-ai/robin.git
 cd robin
 npm install
 npx wrangler login
