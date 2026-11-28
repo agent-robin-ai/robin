@@ -2,6 +2,8 @@
 
 const BASE = "https://boat.dev/api/v1";
 const TRIAL_TTL = 2 * 3600;
+// A snapshot reference that is a kept, stopped sandbox (forked from) instead of a saved snapshot.
+const KEPT = "sandbox:";
 
 import type { ProcessStatus, Sandbox, SnapshotState } from "./sandbox";
 
@@ -31,10 +33,14 @@ export class Boat implements Sandbox {
 
   // `from` is a saved snapshot name. Secrets never go in `env`: forks and snapshots inherit it.
   async create(opts: { from?: string; name: string; ttlSeconds: number | null; idempotencyKey?: string }) {
-    const { idempotencyKey, ...rest } = opts;
-    const body = { type: "default", ...rest };
-    const post = async (b: typeof body, key?: string) =>
-      (await this.call<{ sandbox: { id: string } }>("POST", "/sandboxes", b, key ? { "Idempotency-Key": key } : {})).sandbox.id;
+    const { idempotencyKey, from, ...rest } = opts;
+    const fork = from?.startsWith(KEPT);
+    const body = fork ? { ttlSeconds: rest.ttlSeconds } : { type: "default", ...rest, ...(from ? { from } : {}) };
+    const post = async (b: typeof body, key?: string) => {
+      const headers: Record<string, string> = key ? { "Idempotency-Key": key } : {};
+      if (fork) return (await this.call<{ id: string }>("POST", `/sandboxes/${from!.slice(KEPT.length)}/fork`, b, headers)).id;
+      return (await this.call<{ sandbox: { id: string } }>("POST", "/sandboxes", b, headers)).sandbox.id;
+    };
     try {
       return await post(body, idempotencyKey);
     } catch (e) {
@@ -85,17 +91,30 @@ export class Boat implements Sandbox {
     await this.call("PUT", `/sandboxes/${id}/files`, { path, content });
   }
 
-  async saveSnapshot(id: string, name: string): Promise<void> {
-    await this.call("POST", "/saved-snapshots", { sandboxId: id, name });
+  async saveSnapshot(id: string, name: string): Promise<string> {
+    try {
+      await this.call("POST", "/saved-snapshots", { sandboxId: id, name });
+      return name;
+    } catch (e) {
+      // The free trial has no saved snapshots; keep the stopped sandbox and fork from it instead.
+      if (!String(e).includes("trial_saved_snapshots_not_allowed")) throw e;
+      await this.stop(id);
+      return `${KEPT}${id}`;
+    }
   }
 
   async snapshotStatus(name: string): Promise<SnapshotState> {
+    if (name.startsWith(KEPT)) {
+      const st = await this.state(name.slice(KEPT.length));
+      return st === "archived" ? "ready" : st === "error" || st === "cancelled" ? "failed" : "pending";
+    }
     const r = await this.call<any>("GET", `/saved-snapshots/${encodeURIComponent(name)}`);
     const st = r.status ?? r.snapshot?.status ?? r.savedSnapshot?.status;
     return st === "ready" ? "ready" : st === "failed" || st === "error" ? "failed" : "pending";
   }
 
   async deleteSnapshot(name: string) {
+    if (name.startsWith(KEPT)) return this.delete(name.slice(KEPT.length)).catch(() => {});
     await this.call("DELETE", `/saved-snapshots/${encodeURIComponent(name)}`).catch(() => {});
   }
 

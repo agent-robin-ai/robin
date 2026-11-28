@@ -308,6 +308,7 @@ export class SnapshotWorkflow extends WorkflowEntrypoint<Env, { repo: string }> 
       await boat.waitReady(id);
       return id;
     });
+    let ref = "";
     try {
       await step.do("clone", STEP, async () => {
         await boat.writeFile(vm, ".robin/gh.env", envFile({ GH_TOKEN: await repoToken(this.env, repo.name) }));
@@ -331,23 +332,24 @@ export class SnapshotWorkflow extends WorkflowEntrypoint<Env, { repo: string }> 
       }
       await step.do("scrub", STEP, () => boat.exec(vm, "rm -f ~/.robin/gh.env; history -c || true", 30));
 
-      const name = `robin-${repo.name.replace("/", "-")}-${Date.now()}`;
-      await step.do("save", STEP, () => boat.saveSnapshot(vm, name));
+      // Named inside the step, so a replay after a sleep keeps the same name.
+      ref = await step.do("save", STEP, () => boat.saveSnapshot(vm, `robin-${repo.name.replace("/", "-")}-${Date.now()}`));
       for (let i = 0; i < 120; i++) {
-        const st = await step.do(`save:poll:${i}`, () => boat.snapshotStatus(name));
+        const st = await step.do(`save:poll:${i}`, () => boat.snapshotStatus(ref));
         if (st === "ready") break;
-        if (st === "failed") throw new Error(`snapshot ${name} is ${st}`);
+        if (st === "failed") throw new Error(`snapshot ${ref} is ${st}`);
         await step.sleep(`save:wait:${i}`, "15 seconds");
       }
       await step.do("record", async () => {
         await this.env.DB.prepare("UPDATE repos SET snapshot = ?, snapshot_at = ? WHERE name = ?")
-          .bind(name, new Date().toISOString(), repo.name)
+          .bind(ref, new Date().toISOString(), repo.name)
           .run();
         if (repo.snapshot) await boat.deleteSnapshot(repo.snapshot);
       });
-      return { snapshot: name };
+      return { snapshot: ref };
     } finally {
-      await step.do("cleanup", () => boat.delete(vm).catch(() => {}));
+      // A kept sandbox is the snapshot itself (boat.dev trial); delete it only when it is not.
+      if (ref !== `sandbox:${vm}`) await step.do("cleanup", () => boat.delete(vm).catch(() => {}));
     }
   }
 }

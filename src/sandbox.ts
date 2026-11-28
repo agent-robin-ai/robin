@@ -19,9 +19,10 @@ export interface Sandbox {
   kill(id: string, handle: string): Promise<void>;
   // `path` is relative to the home directory.
   writeFile(id: string, path: string, content: string): Promise<void>;
-  saveSnapshot(id: string, name: string): Promise<void>;
-  snapshotStatus(name: string): Promise<SnapshotState>;
-  deleteSnapshot(name: string): Promise<void>;
+  // Returns the reference to store and to pass as `from`; usually the name.
+  saveSnapshot(id: string, name: string): Promise<string>;
+  snapshotStatus(ref: string): Promise<SnapshotState>;
+  deleteSnapshot(ref: string): Promise<void>;
   stop(id: string): Promise<void>;
   resume(id: string): Promise<void>;
   delete(id: string): Promise<void>;
@@ -42,6 +43,7 @@ export async function sandboxFor(env: Env): Promise<Sandbox> {
 // ---------------- Daytona (https://www.daytona.io/docs) ----------------
 
 const DAYTONA = "https://app.daytona.io/api";
+const DAYTONA_REGIONS = ["us", "eu"];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Daytona implements Sandbox {
@@ -78,18 +80,24 @@ export class Daytona implements Sandbox {
     const name = opts.idempotencyKey ? `${opts.name}-${opts.idempotencyKey.replace(/[^a-z0-9]/gi, "").slice(-8)}` : opts.name;
     const body = {
       name,
-      // Sizes come from the snapshot. A full VM (4 vCPU, 8 GiB) runs Docker and installs like boat.dev.
+      // Sizes come from the snapshot. Only VM sandboxes run Docker and can be saved as a snapshot.
       snapshot: opts.from ?? "daytona-vm-large",
       // Daytona counts inactivity in minutes; 0 turns auto-stop off.
       autoStopInterval: opts.ttlSeconds ? Math.ceil(opts.ttlSeconds / 60) : 0,
       labels: { app: "robin" },
     };
-    try {
-      return (await this.call<{ id: string }>("POST", "/sandbox", body)).id;
-    } catch (e) {
-      if (!/409|already exists/i.test(String(e))) throw e;
-      return (await this.call<{ id: string }>("GET", `/sandbox/${encodeURIComponent(name)}`)).id;
+    // A snapshot lives in some regions only; try the default region first, then each shared region.
+    let last: unknown;
+    for (const target of [undefined, ...DAYTONA_REGIONS]) {
+      try {
+        return (await this.call<{ id: string }>("POST", "/sandbox", target ? { ...body, target } : body)).id;
+      } catch (e) {
+        if (/409|already exists/i.test(String(e))) return (await this.call<{ id: string }>("GET", `/sandbox/${encodeURIComponent(name)}`)).id;
+        if (!/not available in region/i.test(String(e))) throw e;
+        last = e;
+      }
     }
+    throw last;
   }
 
   private async state(id: string) {
@@ -166,6 +174,7 @@ export class Daytona implements Sandbox {
     await this.stop(id);
     for (let i = 0; i < 60 && (await this.state(id)).state !== "stopped"; i++) await sleep(3000);
     await this.call("POST", `/sandbox/${id}/snapshot`, { name });
+    return name;
   }
 
   async snapshotStatus(name: string): Promise<SnapshotState> {
