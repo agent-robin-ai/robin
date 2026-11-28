@@ -65,16 +65,70 @@ export function depthOf(nodes: Map<string, AgentNode>, id: string) {
   return d;
 }
 
-export type LogLine = { key: string; at: string; first: boolean; depth: number; kind: string; text: string };
+export type LogLine = {
+  key: string;
+  at: string;
+  depth: number;
+  kind: "text" | "think" | "tool" | "delegate" | "result" | "sys";
+  tool?: string; // tool name, for the icon
+  text: string; // one-line summary
+  detail?: string; // the tool's output, shown on request
+  error?: boolean;
+};
 
-// The Investigation log: Robin's own steps (not the thread), optionally only one agent's subtree.
+// VM paths are long and the same in every row; show them relative to the workspace.
+const rel = (p: unknown) => String(p ?? "").replace(/^(\/home\/[^/]+|~)\/work\//, "");
+const firstLine = (t: string) => t.split("\n").find((l) => l.trim())?.trim() ?? "";
+const resultText = (c: any) => (typeof c.content === "string" ? c.content : (c.content ?? []).map((x: any) => x.text ?? "").join("\n"));
+
+export function toolSummary(name: string, input: any = {}): string {
+  switch (name) {
+    case "Bash": return firstLine(String(input.command ?? "")).slice(0, 200);
+    case "Read": case "Edit": case "Write": case "NotebookEdit": return rel(input.file_path);
+    case "Grep": return `"${input.pattern ?? ""}"${input.path ? ` in ${rel(input.path)}` : ""}`;
+    case "Glob": return String(input.pattern ?? "");
+    case "Task": case "Agent": return `${input.subagent_type ?? "subagent"}${input.description ? ` · ${input.description}` : ""}`;
+    case "TodoWrite": return "Updated the checklist";
+    case "WebFetch": return String(input.url ?? "");
+    case "WebSearch": return String(input.query ?? "");
+    default: {
+      const arg = Object.values(input).find((v) => typeof v === "string");
+      return arg ? firstLine(String(arg)).slice(0, 200) : "";
+    }
+  }
+}
+
+// The Investigation log: one row per step. A tool call carries its own output and error state,
+// so raw tool results never show as rows. Optionally only one agent's subtree.
 export function logLines(rows: Row[], nodes: Map<string, AgentNode>, focus: string | null): LogLine[] {
   const keep = focus ? subtree(nodes, focus) : null;
-  return rows
-    .filter((r) => r.stage !== "peer" && r.stage !== "user" && (!keep || keep.has(nodeOf(r))))
+  const own = rows.filter((r) => r.stage !== "peer" && r.stage !== "user");
+  const results = new Map<string, { text: string; error: boolean }>();
+  for (const r of own) {
+    for (const c of r.event?.message?.content ?? []) {
+      if (c.type === "tool_result") results.set(c.tool_use_id, { text: resultText(c), error: !!c.is_error });
+    }
+  }
+  return own
+    .filter((r) => !keep || keep.has(nodeOf(r)))
     .flatMap((r) => {
       const depth = depthOf(nodes, nodeOf(r));
-      return describe(r.event).map((l, i) => ({ key: `${r.id}-${i}`, at: r.at, first: i === 0, depth, ...l }));
+      const e = r.event;
+      const line = (i: number, l: Omit<LogLine, "key" | "at" | "depth">): LogLine => ({ key: `${r.id}-${i}`, at: r.at, depth, ...l });
+      if (e.type === "system" && e.subtype === "init") return [line(0, { kind: "sys", text: `Started${e.model ? ` · ${e.model}` : ""}` })];
+      if (e.type === "result") {
+        const cost = e.total_cost_usd != null ? ` · $${e.total_cost_usd.toFixed(2)}` : "";
+        return [line(0, { kind: "result", error: !!e.is_error, text: `${e.is_error ? "Stopped" : "Finished"} in ${Math.round((e.duration_ms ?? 0) / 1000)}s · ${e.num_turns ?? "?"} turns${cost}` })];
+      }
+      if (e.type === "raw") return e.text?.trim() ? [line(0, { kind: "sys", text: e.text })] : [];
+      if (e.type !== "assistant") return [];
+      return (e.message?.content ?? []).flatMap((c: any, i: number): LogLine[] => {
+        if (c.type === "text" && c.text?.trim()) return [line(i, { kind: "text", text: c.text.trim() })];
+        if (c.type === "thinking" && c.thinking?.trim()) return [line(i, { kind: "think", text: c.thinking.trim() })];
+        if (c.type !== "tool_use") return [];
+        const res = results.get(c.id);
+        return [line(i, { kind: DELEGATE.has(c.name) ? "delegate" : "tool", tool: c.name, text: toolSummary(c.name, c.input), detail: res?.text.slice(0, 4000), error: res?.error })];
+      });
     });
 }
 

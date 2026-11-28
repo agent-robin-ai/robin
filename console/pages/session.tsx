@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   Check, ChevronRight, CircleDashed, Clock, Copy, ExternalLink, GitBranch, GitPullRequest, Loader2, MessageSquarePlus, Send, Wrench, X,
   UserRound, FolderGit2, CircleCheck, Circle, MoreHorizontal, Trash2, Info, ChevronDown,
+  Terminal, FileText, Search, Pencil, Bot, ListChecks, Globe, CircleX, Brain, type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,7 +20,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Composer, Markdown } from "@/components/peer/composer";
 import { RobinIcon, SourceIcon } from "@/components/peer/brand";
 import { STATUS, StatusPill, isWorking } from "@/components/peer/status";
-import { buildTree, describe, logLines, nodeOf, subtree, type AgentNode, type Row } from "@/tree";
+import { buildTree, describe, logLines, nodeOf, subtree, type AgentNode, type LogLine, type Row } from "@/tree";
 import { useTheme } from "@/lib/theme";
 import { ago, initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -143,8 +144,8 @@ export function SessionPage({ id }: { id: string }) {
           {tab === "conversation" && <Conversation rows={rows} state={state} onDecide={(d) => call("decide", [d])} />}
           {tab === "investigation" && <Investigation rows={rows} state={state} log={log} onRetry={loadLog} />}
           {tab === "changes" && <Changes agent={agent} state={state} onSent={() => setTab("conversation")} />}
-          {/* Floats over the content, like a chat input. The Changes tab has its own review bar instead. */}
-          {tab !== "changes" && <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background from-60% to-transparent px-5 pb-3 pt-10">
+          {/* Floats over the conversation, like a chat input. Investigation is notes and logs; Changes has its own review bar. */}
+          {tab === "conversation" && <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background from-60% to-transparent px-5 pb-3 pt-10">
             <Composer
               className="pointer-events-auto mx-auto max-w-3xl"
               placeholder={state.status === "awaiting_decision" ? "Ask a follow-up, or say “fix it”…" : "Ask a follow-up or ask for changes…"}
@@ -323,63 +324,126 @@ function Investigation({ rows, state, log, onRetry }: { rows: Row[]; state: Task
   const [focus, setFocus] = useState<string | null>(null);
   const lines = useMemo(() => logLines(rows, nodes, focus), [rows, nodes, focus]);
   const working = isWorking(state.status);
+  const showNotes = !!state.findings || state.mode === "triage";
+  const focusLabel = focus ? nodes.get(focus)?.label.replace("orchestrator · ", "") : null;
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-3xl space-y-6 px-5 pb-44 pt-6">
+    // A work area, not a chat: the agent tree and the notes and log scroll on their own, edge to edge.
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <nav aria-label="Agents" className="max-h-44 shrink-0 overflow-y-auto border-b p-2 md:max-h-none md:w-64 md:border-r md:border-b-0">
+        <p className="px-2 pb-1.5 pt-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Agents</p>
+        {log === "loading" && !rows.length ? (
+          <div className="space-y-1.5 p-2"><Skeleton className="h-4" /><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-2/3" /></div>
+        ) : (
+          <div className="space-y-px">
+            <TreeButton active={!focus} onClick={() => setFocus(null)}>All steps</TreeButton>
+            {roots.map((r) => <TreeNode key={r} id={r} nodes={nodes} focus={focus} setFocus={setFocus} depth={0} />)}
+          </div>
+        )}
+      </nav>
+
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        {showNotes && (
+          <section className="border-b px-6 py-5">
+            <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Findings</h2>
+            {state.findings ? (
+              <div className="max-w-4xl"><Markdown>{state.findings}</Markdown></div>
+            ) : (
+              <p className="text-[13px] text-muted-foreground">
+                {working ? (
+                  <span className="inline-flex items-center gap-2"><Loader2 className="size-3.5 animate-spin" /> Robin is still investigating.</span>
+                ) : state.status === "failed" ? (
+                  <span className="text-destructive">Robin stopped before reaching findings{state.error ? `: ${state.error}` : "."}</span>
+                ) : (
+                  "Robin did not record findings for this session."
+                )}
+              </p>
+            )}
+          </section>
+        )}
+
         <section>
-          <h2 className="mb-2 text-[13px] font-medium">Findings</h2>
-          {state.findings ? (
-            <div className="rounded-lg border bg-card px-4 py-3"><Markdown>{state.findings}</Markdown></div>
+          <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-background/95 px-6 py-2 backdrop-blur">
+            <h2 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Log</h2>
+            <span className="text-[11px] tabular-nums text-muted-foreground/70">{lines.length} steps</span>
+            {focusLabel && (
+              <button onClick={() => setFocus(null)} className="ml-1 inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-foreground hover:bg-muted/70">
+                {focusLabel} <X className="size-3" />
+              </button>
+            )}
+            {working && <span className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-muted-foreground"><Loader2 className="size-3 animate-spin" /> Live</span>}
+          </div>
+          {typeof log === "object" ? (
+            <div className="p-6">
+              <Alert variant="destructive">
+                <AlertTitle>Could not load the steps</AlertTitle>
+                <AlertDescription>{log.error}</AlertDescription>
+                <AlertAction><Button size="xs" variant="outline" onClick={onRetry}>Retry</Button></AlertAction>
+              </Alert>
+            </div>
+          ) : log === "loading" && !rows.length ? (
+            <div className="space-y-2 p-6"><Skeleton className="h-4" /><Skeleton className="h-4 w-5/6" /><Skeleton className="h-4 w-2/3" /></div>
           ) : (
-            <div className="rounded-lg border border-dashed px-4 py-6 text-center text-[13px] text-muted-foreground">
-              {working ? (
-                <span className="inline-flex items-center gap-2"><Loader2 className="size-3.5 animate-spin" /> {state.mode === "triage" ? "Robin is still investigating." : `${STATUS[state.status].label}…`}</span>
-              ) : state.status === "failed" ? (
-                <span className="text-destructive">Robin stopped before reaching findings{state.error ? `: ${state.error}` : "."}</span>
-              ) : state.mode === "triage" ? (
-                "Robin did not record findings for this session."
-              ) : (
-                "This session did not start with a triage. Ask Robin to investigate in the conversation."
+            <div className="py-2">
+              {!lines.length && (
+                <p className="flex items-center gap-2 px-6 py-4 text-[13px] text-muted-foreground">
+                  {working ? <><Loader2 className="size-3.5 animate-spin" /> Waiting for Robin's first step…</> : "No steps recorded."}
+                </p>
+              )}
+              {lines.map((l, i) => <Step key={l.key} line={l} showTime={i === 0 || minute(lines[i - 1].at) !== minute(l.at)} />)}
+              {working && lines.length > 0 && (
+                <p className="flex items-center gap-2 py-1.5 pl-[76px] text-[12px] text-muted-foreground"><Loader2 className="size-3 animate-spin" /> Working…</p>
               )}
             </div>
           )}
         </section>
-        <section>
-          <h2 className="mb-2 text-[13px] font-medium">How Robin got there</h2>
-          {typeof log === "object" ? (
-            <Alert variant="destructive">
-              <AlertTitle>Could not load the steps</AlertTitle>
-              <AlertDescription>{log.error}</AlertDescription>
-              <AlertAction><Button size="xs" variant="outline" onClick={onRetry}>Retry</Button></AlertAction>
-            </Alert>
-          ) : log === "loading" && !rows.length ? (
-            <div className="grid gap-4 md:grid-cols-[200px_1fr]"><Skeleton className="h-24" /><Skeleton className="h-48" /></div>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-[200px_1fr]">
-              {/* Below md the tree sits above the log, so keep it short; on wide screens it stays in view while the log scrolls. */}
-              <nav aria-label="Agents" className="max-h-40 space-y-px overflow-y-auto rounded-lg border p-1 md:sticky md:top-0 md:max-h-[calc(100svh-10rem)] md:self-start md:border-0 md:p-0">
-                <TreeButton active={!focus} onClick={() => setFocus(null)}>All steps</TreeButton>
-                {roots.map((r) => <TreeNode key={r} id={r} nodes={nodes} focus={focus} setFocus={setFocus} depth={0} />)}
-              </nav>
-              <div className="min-w-0 rounded-lg border bg-card py-2 font-mono text-[12px] leading-relaxed">
-                {!lines.length && (
-                  <p className="flex items-center gap-2 px-3 py-4 font-sans text-muted-foreground">
-                    {working ? <><Loader2 className="size-3.5 animate-spin" /> Waiting for Robin's first step…</> : "No steps recorded."}
-                  </p>
-                )}
-                {lines.map((l) => (
-                  <div key={l.key} className="grid grid-cols-[56px_1fr] gap-2 py-0.5 pr-3" style={{ paddingLeft: 12 + l.depth * INDENT }}>
-                    {/* One time per event; the full date and the relative age are in the tooltip. */}
-                    <time dateTime={l.at} title={`${new Date(l.at).toLocaleString()} · ${ago(l.at)}`} className={cn("text-[11px] text-muted-foreground/70 tabular-nums", !l.first && "invisible")}>
-                      {new Date(l.at).toLocaleTimeString([], { hour12: false })}
-                    </time>
-                    <pre className={cn("whitespace-pre-wrap break-words", KIND[l.kind] ?? "text-muted-foreground")}>{l.text}</pre>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
+      </div>
+    </div>
+  );
+}
+
+const TOOL_ICON: Record<string, LucideIcon> = {
+  Bash: Terminal, Read: FileText, Grep: Search, Glob: Search, Edit: Pencil, Write: Pencil, NotebookEdit: Pencil,
+  Task: Bot, Agent: Bot, TodoWrite: ListChecks, WebFetch: Globe, WebSearch: Globe,
+};
+// Robin stores the log in batches, so many rows share a time; show the time only when the minute changes.
+const minute = (at: string) => (at ? new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "");
+
+function Step({ line: l, showTime }: { line: LogLine; showTime: boolean }) {
+  const [open, setOpen] = useState(false);
+  const Icon = l.kind === "result" ? (l.error ? CircleX : CircleCheck) : l.kind === "think" ? Brain : l.tool ? (TOOL_ICON[l.tool] ?? Wrench) : null;
+  const expandable = !!l.detail?.trim();
+  const prose = l.kind === "text" || l.kind === "think";
+  const summary = (
+    <span className="flex min-w-0 flex-1 items-start gap-2">
+      <span className="mt-[3px] grid size-3.5 shrink-0 place-items-center">
+        {Icon ? <Icon className={cn("size-3.5", l.error ? "text-destructive" : l.kind === "delegate" ? "text-brand" : l.kind === "result" ? "text-st-done" : "text-muted-foreground")} /> : <span className="size-1 rounded-full bg-muted-foreground/50" />}
+      </span>
+      {prose ? (
+        <span className={cn("min-w-0 flex-1 text-[13px] leading-relaxed", l.kind === "think" ? "italic text-muted-foreground" : "text-foreground", !open && "line-clamp-3")}>{l.text}</span>
+      ) : (
+        <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          {l.tool && l.kind === "tool" && <span className="shrink-0 text-[12px] text-muted-foreground">{l.tool}</span>}
+          <span className={cn("min-w-0 text-[12px]", open ? "whitespace-pre-wrap break-all" : "truncate", l.kind === "tool" ? "font-mono text-foreground/85" : l.kind === "delegate" ? "font-medium text-foreground" : "text-muted-foreground")}>{l.text}</span>
+          {l.error && l.kind !== "result" && <span className="shrink-0 text-[11px] text-destructive">failed</span>}
+        </span>
+      )}
+      {expandable && <ChevronRight className={cn("mt-[3px] size-3.5 shrink-0 text-muted-foreground/60 transition-transform", open && "rotate-90")} />}
+    </span>
+  );
+  return (
+    <div className="grid grid-cols-[44px_1fr] gap-2 pr-6 hover:bg-muted/30" style={{ paddingLeft: 24 + l.depth * INDENT }}>
+      <time dateTime={l.at} title={l.at ? `${new Date(l.at).toLocaleString()} · ${ago(l.at)}` : undefined} className={cn("pt-[5px] text-[11px] tabular-nums text-muted-foreground/60", !showTime && "invisible")}>
+        {minute(l.at)}
+      </time>
+      <div className="min-w-0 py-1">
+        {expandable || prose ? (
+          <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full min-w-0 text-left">{summary}</button>
+        ) : (
+          summary
+        )}
+        {open && expandable && (
+          <pre className="ml-[22px] mt-1.5 max-h-96 overflow-auto rounded-md bg-muted/60 px-2.5 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">{l.detail}</pre>
+        )}
       </div>
     </div>
   );

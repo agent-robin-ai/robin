@@ -1,9 +1,8 @@
 import triager from "../subagents/triager.md?raw";
 import investigator from "../subagents/investigator.md?raw";
 import implementer from "../subagents/implementer.md?raw";
-import reviewer from "../subagents/reviewer.md?raw";
 
-export const SUBAGENTS = { triager, investigator, implementer, reviewer };
+export const SUBAGENTS = { triager, investigator, implementer };
 
 export type Stage = "triage" | "docs" | "fix" | "review" | "chat";
 
@@ -16,7 +15,8 @@ type Opts = { report: string; branch: string; title: string; workspace: string; 
 
 // The current directory holds one folder per repo; each is a git checkout on the session branch.
 const where = (o: Opts) => `The current directory holds the repositories of this session, each a separate git checkout on branch \`${o.branch}\`:
-${o.workspace}`;
+${o.workspace}
+Run each subagent in the foreground and wait for its result before the next step. Do not run subagents in the background, and do not sleep or poll to wait for them.`;
 
 export function stagePrompt(stage: Stage, o: Opts) {
   switch (stage) {
@@ -55,8 +55,8 @@ Your final message is posted to the team thread as markdown.`;
 ${fence(o.report)}
 
 ${o.triaged ? "The triage and investigation are already in this session. Use them." : "First delegate to the `triager` and `investigator` subagents."}
-Then delegate to the \`implementer\` subagent. Then delegate to the \`reviewer\` subagent. If it returns CHANGES, send them to the implementer and review again (at most 2 rounds).
-Change only the repositories the fix needs. When the reviewer approves, commit in each repository you changed, on \`${o.branch}\`.
+Then delegate to the \`implementer\` subagent once. There is no review round: a person reviews the PR.
+Change only the repositories the fix needs. When the implementer is done and the tests pass, commit in each repository you changed, on \`${o.branch}\`.
 Do NOT push and do NOT open a PR. You have no GitHub credentials; Robin pushes each changed repo and opens one PR per repo from your final message.
 
 Your final message becomes the PR description. Format it exactly as:

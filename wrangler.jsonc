@@ -50,5 +50,7 @@
   "ratelimits": [{ "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   "r2_buckets": [{ "binding": "LOGS", "bucket_name": "robin-logs" }],
   "triggers": { "crons": ["0 3 * * *"] },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // One session is one workflow instance for its whole life, and each VM poll spends subrequests (default 10,000).
+  "limits": { "subrequests": 200000 }
 }

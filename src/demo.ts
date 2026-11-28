@@ -89,9 +89,6 @@ export const demoRows: { stage: string; event: unknown }[] = [
   { stage: "fix", event: result("t3e", "✓ 14 passed", "t3") },
   { stage: "fix", event: result("t3", "Committed on robin/eu-currency in both repos.") },
   { stage: "fix", event: todos(["completed", "completed", "completed", "completed", "in_progress"]) },
-  { stage: "fix", event: tool("t4", "Task", { subagent_type: "reviewer", description: "Review both diffs" }) },
-  { stage: "fix", event: text("APPROVE. Every caller of resolveCurrency handles the new fallback; the test fails without the fix.", "t4") },
-  { stage: "fix", event: result("t4", "APPROVE") },
   { stage: "fix", event: todos(["completed", "completed", "completed", "completed", "completed"]) },
   { stage: "fix", event: { type: "result", subtype: "success", result: "Fix EU checkout currency fallback", duration_ms: 236_000, num_turns: 27, total_cost_usd: 0.94 } },
   {

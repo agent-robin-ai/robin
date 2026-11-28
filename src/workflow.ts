@@ -227,6 +227,21 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
         await step.do(`${label}:post`, () => agent.say(`${out || "Done."}${pushed.length ? `\n\nPushed to:\n${prList(pushed)}` : ""}`));
       };
 
+      // Read-only: the triager and the investigator, then findings. The fix buttons show only when the findings propose a change.
+      const triage = async (label: string, report: string) => {
+        // The first turn's status was set when the session started; a follow-up sets it here.
+        if (label !== "triage") await step.do(`${label}:begin`, () => agent.setStatus("triaging"));
+        const raw = await claude("triage", label, stagePrompt("triage", { ...o(), report }));
+        const fixable = /^\s*FIX:\s*yes\s*$/im.test(raw);
+        const findings = raw.replace(/^\s*FIX:\s*(yes|no)\s*$/gim, "").trim();
+        resting = fixable ? "awaiting_decision" : Object.keys(prs).length ? "pr_open" : "idle";
+        await step.do(`${label}:post`, async () => {
+          await agent.say(findings || "Triage produced no findings.");
+          if (fixable) await agent.askFix();
+          await agent.setStatus(resting, { findings });
+        });
+      };
+
       const handle = async (m: Message, label: string) => {
         await ensureRepos(label);
         if (m.intent === "self") {
@@ -234,6 +249,8 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
           resting = "declined";
         } else if (m.intent === "fix") {
           await fix(label);
+        } else if (m.intent === "investigate") {
+          await triage(label, `${s.report}\n\nFollow-up from ${m.author}:\n${m.text}`);
         } else {
           await chat(label, m);
         }
@@ -250,15 +267,7 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
           await agent.setStatus("idle");
         });
       } else if (s.mode === "triage") {
-        const raw = await claude("triage", "triage", stagePrompt("triage", o()));
-        const fixable = /^\s*FIX:\s*yes\s*$/im.test(raw);
-        const findings = raw.replace(/^\s*FIX:\s*(yes|no)\s*$/gim, "").trim();
-        resting = fixable ? "awaiting_decision" : "idle";
-        await step.do("triage:post", async () => {
-          await agent.say(findings || "Triage produced no findings.");
-          if (fixable) await agent.askFix();
-          await agent.setStatus(resting, { findings });
-        });
+        await triage("triage", s.report);
       } else {
         await fix("fix");
         await step.do("fix:rest", () => agent.setStatus(resting, { prs, prTitles, prUrl: primaryPr() }));

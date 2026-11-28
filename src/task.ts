@@ -14,7 +14,7 @@ export type Status =
   | "awaiting_decision" | "idle" | "pr_open"
   | "done" | "declined" | "failed";
 
-export type Intent = "chat" | "fix" | "self" | "review" | "close";
+export type Intent = "chat" | "fix" | "investigate" | "self" | "review" | "close";
 export type Message = { intent: Intent; text: string; author: string };
 
 export type TaskState = {
@@ -197,7 +197,7 @@ export class TaskAgent extends Agent<Env, TaskState> {
     if (extra.length) await this.addRepos(extra.map((r) => r.toLowerCase()));
     const s = this.state!;
     if (!s.repo) return "This session has no repo. Ask which repo, or ask them to write repo=owner/name.";
-    const intent: Intent = mode === "fix" ? "fix" : "chat";
+    const intent: Intent = mode === "fix" ? "fix" : mode === "investigate" ? "investigate" : "chat";
     if (s.live && s.workflowId) {
       await this.sendWorkflowEvent("TASK_WORKFLOW", s.workflowId, { type: "message", payload: { intent, text: brief, author } satisfies Message });
       return "Sent to the running VM agent.";
@@ -225,7 +225,7 @@ export class TaskAgent extends Agent<Env, TaskState> {
       return;
     }
     const workflowId = await this.runWorkflow("TASK_WORKFLOW", { taskId: this.name, followup });
-    const status = followup ? (followup.intent === "fix" ? "fixing" : "working") : this.state!.mode === "fix" ? "fixing" : "triaging";
+    const status = followup ? (followup.intent === "fix" ? "fixing" : followup.intent === "investigate" ? "triaging" : "working") : this.state!.mode === "fix" ? "fixing" : "triaging";
     await this.save({ workflowId, live: true, status, error: undefined });
     const repos = reposOf(this.state!);
     if (!followup) await this.say(`${{ triage: "Looking into it", fix: "Working on a fix", docs: "On it" }[this.state!.mode]}${repos.length > 1 ? ` across ${repos.length} repos` : ""}. Follow along: ${this.link}`);

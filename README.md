@@ -11,7 +11,7 @@ Robin is an agentic SWE harness. It listens to Slack and Linear.
 
 - An alert in a Slack alert channel starts a triage automatically. Robin posts the findings in the same thread with the buttons **Shall I fix** and **I will fix it**.
 - A user can tag `@robin` in Slack or Linear, or write in the console. An orchestrator in the Worker ([src/orchestrator.ts](src/orchestrator.ts), Claude Sonnet 5.5 on the Claude API) reads each message. It answers greetings and code questions itself, with read-only GitHub tools, and starts a VM for investigations, fixes, and long answers.
-- The VM work runs Claude Code in its own sandbox, on boat.dev or Daytona (a setting). Claude Code delegates to four subagents: `triager` and `investigator` (Claude Sonnet 5.5), and `implementer` and `reviewer` (Claude Opus 5.5). A fix ends with a PR. Robin never merges.
+- The VM work runs Claude Code in its own sandbox, on boat.dev or Daytona (a setting). Claude Code delegates to three subagents: `triager` and `investigator` (Claude Sonnet 5.5), and `implementer` (Claude Opus 5.5). A fix ends with a PR, and a person reviews it. Robin never merges.
 - The console shows each task's live log, the subagent delegation tree, and a VS Code style diff. You can send review comments from the diff, and the agent pushes a new commit.
 
 See [PLAN.md](PLAN.md) for the design. Robin connects to GitHub through a GitHub App that an org admin installs on selected repos. The app clones, pushes, and opens PRs as `robin[bot]`. GitHub tagging and GitHub webhooks are not built yet.
