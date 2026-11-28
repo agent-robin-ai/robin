@@ -15,3 +15,5 @@ GITHUB_APP_SLUG=
 GITHUB_APP_ID=
 # Paste the whole .pem file between the double quotes; multi-line values work.
 GITHUB_APP_PRIVATE_KEY=""
+# The GitHub App's webhook secret: Robin uses it to verify PR closed/merged events.
+GITHUB_WEBHOOK_SECRET=

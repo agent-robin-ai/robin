@@ -102,7 +102,10 @@ In GitHub, open your organization → **Settings** → **Developer settings** �
 | Homepage URL | your Robin URL |
 | Setup URL | `<Robin URL>/oauth/github/callback` |
 | Redirect on update | on |
-| Webhook → Active | **off** (Robin does not use GitHub webhooks yet) |
+| Webhook → Active | **on** |
+| Webhook URL | `<Robin URL>/webhooks/github` |
+| Webhook secret | a long random string, for example from `openssl rand -hex 32`. Keep it for the `GITHUB_WEBHOOK_SECRET` secret below. |
+| Subscribe to events | **Pull request** (Robin uses it to clear "PR open" when a PR is closed or merged) |
 | Repository permissions | **Contents**: Read and write · **Pull requests**: Read and write · **Metadata**: Read-only |
 | Where can this GitHub App be installed? | Only on this account |
 
@@ -115,6 +118,7 @@ After you create it:
 ```sh
 npx wrangler secret put GITHUB_APP_ID                     # paste the App ID
 npx wrangler secret put GITHUB_APP_PRIVATE_KEY < ~/Downloads/<your-app>.private-key.pem
+npx wrangler secret put GITHUB_WEBHOOK_SECRET             # paste the webhook secret
 ```
 
 Delete the `.pem` file from your Downloads folder after this step.
@@ -256,6 +260,6 @@ npx wrangler tail
 
 ## Security notes
 
-- `agentrobin.online` is public. Everything except the Slack and Linear webhooks needs a signed-in, verified `@supergrow.ai` user. Slack and Linear sign their webhooks, and Robin checks each signature.
+- `agentrobin.online` is public. Everything except the Slack, Linear, and GitHub webhooks needs a signed-in, verified `@supergrow.ai` user. Slack, Linear, and GitHub sign their webhooks, and Robin checks each signature.
 - Never set `DEV_MODE` in [wrangler.jsonc](wrangler.jsonc) or as a secret. It turns off sign-in on `localhost`, for local development only.
 - Claude Code in the VM never gets a GitHub token. Robin pushes and opens PRs itself, with a one-hour token for one repo. Robin never merges.

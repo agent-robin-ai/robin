@@ -7,6 +7,7 @@ import { getInstallation, installationRepos } from "./github";
 import { describeError, sendAlert } from "./alerts";
 import { digestWindow, quote, repoBadge } from "./demo-bugs";
 import { handleVmHook } from "./vmhook";
+import { handleGithubHook } from "./githubhook";
 import { HttpError } from "./http-error";
 
 export { Ingress } from "./ingress";
@@ -186,6 +187,8 @@ const handler = {
     const url = new URL(req.url);
     const p = url.pathname;
 
+    // GitHub signs its webhooks with GITHUB_WEBHOOK_SECRET; githubhook.ts verifies them.
+    if (p === "/webhooks/github" && req.method === "POST") return handleGithubHook(req, env);
     // Slack and Linear sign their webhooks; the adapters verify them.
     if (p.startsWith("/webhooks/")) return (await getAgentByName(env.Ingress, "main")).fetch(req);
     // The VM signs each push with its run's token (see vmhook.ts), so this route needs no user.
