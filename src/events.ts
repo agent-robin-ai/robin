@@ -17,10 +17,12 @@ export type PeerEvent = {
 
 export type Mode = "triage" | "docs" | "fix";
 
+// Mentions are questions unless they ask for a fix or name a problem; alerts always triage.
+const PROBLEM = /\b(triage|investigate|look (at|into)|debug|errors?|exceptions?|crash(es|ed|ing)?|broken|fail(s|ed|ing|ure)?|bugs?|outage|regression|not working|5\d\d)\b/i;
+
 export function parseMode(text: string): Mode {
   if (/\bfix\b/i.test(text)) return "fix";
-  if (/\bdocs?\b|\bdocument(ation)?\b|\bexplain\b/i.test(text)) return "docs";
-  return "triage";
+  return PROBLEM.test(text) ? "triage" : "docs";
 }
 
 // Reply to "Shall I fix?" written as text (Linear has no buttons).

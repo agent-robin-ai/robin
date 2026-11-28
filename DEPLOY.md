@@ -74,6 +74,16 @@ openssl rand -base64 32 | npx wrangler secret put ENCRYPTION_KEY
 
 **Caution:** Keep this key the same after setup. If it changes, Robin cannot read its stored tokens, and everyone is signed out.
 
+### The orchestrator key
+
+Each session has an orchestrator in the Worker. It runs on Claude Sonnet 5.5 through the Claude API. It answers greetings and questions about the code directly (it reads the code through the GitHub App), and it starts a VM only for investigations, fixes, and long answers. Create an API key in the [Claude Console](https://platform.claude.com/settings/keys), then:
+
+```sh
+npx wrangler secret put ANTHROPIC_API_KEY
+```
+
+The Claude API bills these calls per token, separately from the Claude seat that runs Claude Code in the VM. Without this key, Robin sends every message to a VM.
+
 ## 5. Turn on email sending
 
 ```sh

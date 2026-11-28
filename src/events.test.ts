@@ -15,6 +15,9 @@ test("mode and decision parsing", () => {
   assert.equal(parseMode("@robin fix this please"), "fix");
   assert.equal(parseMode("@robin can you explain how billing works"), "docs");
   assert.equal(parseMode("@robin look at this"), "triage");
+  assert.equal(parseMode("checkout returns 500 for EU customers"), "triage");
+  assert.equal(parseMode("hey @robin"), "docs");
+  assert.equal(parseMode("what does the repo do?"), "docs");
   assert.equal(parseDecision("yes"), "fix");
   assert.equal(parseDecision("Go ahead"), "fix");
   assert.equal(parseDecision("I'll fix it"), "self");

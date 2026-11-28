@@ -5,6 +5,8 @@ import { getSecret, listRepos, pickRepos, repoDir, repoMentions } from "./settin
 import { shq } from "./boat";
 import { sandboxFor } from "./sandbox";
 import type { Button } from "./ingress";
+import { orchestrate, type VmMode } from "./orchestrator";
+import type Anthropic from "@anthropic-ai/sdk";
 
 export type Status =
   | "new" | "triaging" | "fixing" | "working"
@@ -42,6 +44,7 @@ export type TaskState = {
   diffFiles?: number; // files saved in the diff table, so Changes works without a VM
   prs?: Record<string, string>; // PR URL per repo
   prTitles?: Record<string, string>; // PR title per repo
+  orchSeen?: number; // last log row the orchestrator has seen
 };
 
 export type LogRow = { id: number; at: string; stage: string; event: any };
@@ -53,6 +56,7 @@ export type ChangedFile = { repo: string; path: string; status: "A" | "M" | "D";
 export class TaskAgent extends Agent<Env, TaskState> {
   onStart() {
     this.sql`CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, stage TEXT, event TEXT)`;
+    this.sql`CREATE TABLE IF NOT EXISTS orch (id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT)`;
     this.sql`CREATE TABLE IF NOT EXISTS diff (repo TEXT, path TEXT, status TEXT, original TEXT, modified TEXT, additions INTEGER, deletions INTEGER, PRIMARY KEY (repo, path))`;
   }
 
@@ -97,9 +101,10 @@ export class TaskAgent extends Agent<Env, TaskState> {
       return;
     }
 
-    // Buttons and "fix" / "I'll fix it" replies decide; anything else continues the conversation.
+    // Buttons and "fix" / "I'll fix it" replies decide; anything else goes to the orchestrator.
     const decision = ev.actionId === "peer_fix" ? "fix" : ev.actionId === "peer_self" ? "self" : s.status === "awaiting_decision" ? parseDecision(ev.text) : null;
-    await this.message({ intent: decision ?? "chat", text: ev.text, author: ev.author });
+    if (decision) return this.message({ intent: decision, text: ev.text, author: ev.author });
+    await this.converse({ intent: "chat", text: ev.text, author: ev.author });
   }
 
   private async begin(ev: PeerEvent) {
@@ -128,7 +133,81 @@ export class TaskAgent extends Agent<Env, TaskState> {
     this.logUser({ intent: "chat", text: ev.text, author: ev.author });
     await this.env.DB.prepare("INSERT OR IGNORE INTO threads (thread_id, task_id) VALUES (?, ?)").bind(ev.threadId, this.name).run();
     if (unknown.length) await this.say(cannotAccess(unknown));
-    await this.start();
+    // Alerts always need the VM; mentions go to the orchestrator first.
+    if (ev.kind === "alert" || !this.env.ANTHROPIC_API_KEY) return this.start();
+    await this.save({ status: "idle" });
+    await this.converse({ intent: "chat", text: ev.text, author: ev.author }, true);
+  }
+
+  // ---- The orchestrator: answers in the Worker, starts the VM only for deep work ----
+
+  private turns: Promise<unknown> = Promise.resolve();
+
+  // One turn at a time, so two quick messages cannot interleave the history.
+  private converse(m: Message, logged = false) {
+    const run = this.turns.then(() => this.converseNow(m, logged));
+    this.turns = run.catch(() => {});
+    return run;
+  }
+
+  private async converseNow(m: Message, logged: boolean) {
+    const s = this.state!;
+    if (s.demo || !this.env.ANTHROPIC_API_KEY) return this.message(m);
+    if (!logged) this.logUser(m);
+    const mentioned = repoMentions(m.text).filter((n) => !reposOf(s).some((r) => r.toLowerCase() === n));
+    if (mentioned.length) await this.addRepos(mentioned);
+
+    const all = (await listRepos(this.env)).map((r) => r.name);
+    // VM posts since the last turn, so the orchestrator knows what the coding agent reported.
+    const updates = this.sql<{ id: number; event: string }>`SELECT id, event FROM log WHERE id > ${s.orchSeen ?? 0} AND stage = 'peer' ORDER BY id`
+      .map((r) => JSON.parse(r.event).text as string)
+      .filter((t) => t?.trim());
+    const st = this.state!;
+    const turn = [
+      `<session>\nstatus: ${st.status}; VM agent: ${st.live ? "running" : "not running"}\nsession repos: ${reposOf(st).join(", ") || "none yet"}\nall connected repos: ${all.join(", ") || "none"}${Object.keys(st.prs ?? {}).length ? `\npull requests: ${Object.values(st.prs!).join(", ")}` : ""}\n</session>`,
+      updates.length ? `<vm_agent_posts>\n${updates.join("\n---\n").slice(-12000)}\n</vm_agent_posts>` : "",
+      `<message from="${m.author.replace(/"/g, "")}">\n${m.text}\n</message>`,
+    ].filter(Boolean).join("\n\n");
+
+    // A long history starts over; the session block and the VM posts carry the context forward.
+    let rows = this.sql<{ msg: string }>`SELECT msg FROM orch ORDER BY id`;
+    if (rows.length > 60) {
+      this.sql`DELETE FROM orch`;
+      rows = [];
+    }
+    const history = rows.map((r) => JSON.parse(r.msg) as Anthropic.Beta.BetaMessageParam);
+    const before = history.length;
+    try {
+      const { reply } = await orchestrate(this.env, { repos: all, runInVm: (mode, brief, repos) => this.runInVm(mode, brief, repos, m.author) }, history, turn);
+      // Saved only after a full turn: a half turn (a tool call without its result) breaks the next request.
+      for (const msg of history.slice(before)) this.sql`INSERT INTO orch (msg) VALUES (${JSON.stringify(msg)})`;
+      if (reply) await this.say(reply);
+    } catch (err) {
+      console.error("orchestrator failed", this.name, err);
+      await this.say(`I could not answer that: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const seen = this.sql<{ id: number }>`SELECT COALESCE(MAX(id), 0) AS id FROM log`[0].id;
+    await this.save({ orchSeen: seen });
+  }
+
+  private async runInVm(mode: VmMode, brief: string, repos: string[], author: string): Promise<string> {
+    const extra = repos.filter((r) => !reposOf(this.state!).includes(r));
+    if (extra.length) await this.addRepos(extra.map((r) => r.toLowerCase()));
+    const s = this.state!;
+    if (!s.repo) return "This session has no repo. Ask which repo, or ask them to write repo=owner/name.";
+    const intent: Intent = mode === "fix" ? "fix" : "chat";
+    if (s.live && s.workflowId) {
+      await this.sendWorkflowEvent("TASK_WORKFLOW", s.workflowId, { type: "message", payload: { intent, text: brief, author } satisfies Message });
+      return "Sent to the running VM agent.";
+    }
+    if (!s.workflowId) {
+      // The session's first VM run: the brief becomes part of the report it starts from.
+      await this.save({ mode: mode === "fix" ? "fix" : mode === "investigate" ? "triage" : "docs", report: `${s.report}\n\nBrief from Robin's orchestrator:\n${brief}` });
+      await this.start();
+    } else {
+      await this.start({ intent, text: brief, author });
+    }
+    return this.state!.live ? "Started the VM agent. It posts its own updates in the thread." : `The VM could not start: ${this.state!.error ?? "unknown error"}.`;
   }
 
   private async start(followup?: Message) {
@@ -147,7 +226,7 @@ export class TaskAgent extends Agent<Env, TaskState> {
     const status = followup ? (followup.intent === "fix" ? "fixing" : "working") : this.state!.mode === "fix" ? "fixing" : "triaging";
     await this.save({ workflowId, live: true, status, error: undefined });
     const repos = reposOf(this.state!);
-    if (!followup) await this.say(`On it (${this.state!.mode}${repos.length > 1 ? ` across ${repos.length} repos` : ""}). Follow along: ${this.link}`);
+    if (!followup) await this.say(`${{ triage: "Looking into it", fix: "Working on a fix", docs: "On it" }[this.state!.mode]}${repos.length > 1 ? ` across ${repos.length} repos` : ""}. Follow along: ${this.link}`);
   }
 
   private logUser(m: Message) {
@@ -267,7 +346,7 @@ export class TaskAgent extends Agent<Env, TaskState> {
   @callable()
   async send(text: string) {
     if (!text?.trim()) throw new Error("Write a message.");
-    await this.message({ intent: "chat", text: text.trim(), author: this.caller() });
+    await this.converse({ intent: "chat", text: text.trim(), author: this.caller() });
   }
 
   @callable()

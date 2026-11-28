@@ -48,6 +48,28 @@ export async function repoToken(env: Env, repo: string): Promise<string> {
   return r.token;
 }
 
+// Read-only tokens for the orchestrator's code lookups, cached until shortly before they expire (1 h).
+const readTokens = new Map<string, { token: string; until: number }>();
+
+async function readToken(env: Env, repo: string) {
+  const hit = readTokens.get(repo);
+  if (hit && hit.until > Date.now()) return hit.token;
+  const r = await gh<{ token: string }>(`/app/installations/${await installationId(env)}/access_tokens`, await appAuth(env), {
+    method: "POST",
+    body: JSON.stringify({ repositories: [repo.split("/")[1]], permissions: { contents: "read", metadata: "read" } }),
+  });
+  readTokens.set(repo, { token: r.token, until: Date.now() + 50 * 60_000 });
+  return r.token;
+}
+
+export async function ghRead(env: Env, repo: string, path: string, accept = "application/vnd.github+json"): Promise<Response> {
+  const res = await fetch(API + path, {
+    headers: { Authorization: `token ${await readToken(env, repo)}`, Accept: accept, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "robin-agent" },
+  });
+  if (!res.ok) throw new Error(`GitHub GET ${path} -> ${res.status} ${(await res.text()).slice(0, 300)}`);
+  return res;
+}
+
 export async function installationRepos(env: Env): Promise<{ name: string; defaultBranch: string }[]> {
   const id = await installationId(env);
   const { token } = await gh<{ token: string }>(`/app/installations/${id}/access_tokens`, await appAuth(env), { method: "POST" });

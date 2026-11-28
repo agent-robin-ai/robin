@@ -11,6 +11,7 @@
     "seed": "curl -s -X POST ${ROBIN_URL:-http://localhost:5173}/api/dev/seed -H 'Content-Type: application/json' -d '{}' && echo"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@chat-adapter/linear": "^4.45.0",
     "@chat-adapter/slack": "^4.45.0",
     "@fontsource-variable/geist": "^5.3.0",

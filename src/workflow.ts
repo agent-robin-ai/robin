@@ -6,7 +6,7 @@ import { splitCompleteLines } from "./events";
 import { getSecret, listRepos, repoDir } from "./settings";
 import { linkPrs, openPr, repoToken } from "./github";
 import { SUBAGENTS, stagePrompt, type Stage } from "./prompts";
-import { reposOf, type Message, type Status, type TaskAgent } from "./task";
+import { reposOf, type Message, type Status, type TaskAgent, type TaskState } from "./task";
 
 const POLL = "10 seconds";
 const MAX_POLLS = 1080; // 3 hours per stage; keeps a task well under the 10,000-step limit.
@@ -53,7 +53,8 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
     // A new run has a new VM, so a Claude session from an earlier run cannot be resumed.
     const s = await step.do("load", async () => {
       await agent.setStatus((await agent.info())!.status, { sessionId: undefined });
-      return (await agent.info())!;
+      // RPC results carry a Disposable type; the step stores a plain copy.
+      return JSON.parse(JSON.stringify((await agent.info())!)) as TaskState;
     });
     const boat = await sandboxFor(this.env);
     let vm = "";
@@ -76,7 +77,8 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
         'export PATH="$HOME/.local/bin:$PATH"; set -a; . ~/.robin/claude.env; set +a; cd ~/work &&',
         `claude -p "$(cat ~/.robin/prompt-${label}.md)" --output-format stream-json --verbose --dangerously-skip-permissions`,
         sid ? `--resume ${shq(sid)}` : "",
-        readOnly ? "--disallowedTools Edit Write NotebookEdit" : "",
+        // Headless runs end when Claude answers; loop and scheduling tools only confuse the thread.
+        `--disallowedTools ScheduleWakeup Monitor CronCreate CronDelete CronList RemoteTrigger PushNotification${readOnly ? " Edit Write NotebookEdit" : ""}`,
       ].join(" ");
       const r = await runDetached(step, boat, vm, label, cmd, (lines) => agent.ingest(label, lines));
       const result = await step.do(`${label}:result`, () => agent.lastResult(label));
@@ -246,12 +248,14 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
           await agent.setStatus("idle");
         });
       } else if (s.mode === "triage") {
-        const findings = await claude("triage", "triage", stagePrompt("triage", o()));
-        resting = "awaiting_decision";
+        const raw = await claude("triage", "triage", stagePrompt("triage", o()));
+        const fixable = /^\s*FIX:\s*yes\s*$/im.test(raw);
+        const findings = raw.replace(/^\s*FIX:\s*(yes|no)\s*$/gim, "").trim();
+        resting = fixable ? "awaiting_decision" : "idle";
         await step.do("triage:post", async () => {
           await agent.say(findings || "Triage produced no findings.");
-          await agent.askFix();
-          await agent.setStatus("awaiting_decision", { findings });
+          if (fixable) await agent.askFix();
+          await agent.setStatus(resting, { findings });
         });
       } else {
         await fix("fix");
