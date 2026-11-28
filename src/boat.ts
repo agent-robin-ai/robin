@@ -1,6 +1,7 @@
 // Thin boat.dev REST client (https://docs.boat.dev/api/v1). fetch only, so it runs in Workers.
 
 const BASE = "https://boat.dev/api/v1";
+const TRIAL_TTL = 2 * 3600;
 
 export type CommandResult = { exitCode: number | null; stdout: string; stderr: string; timedOut: boolean };
 
@@ -29,13 +30,15 @@ export class Boat {
   // `from` is a saved snapshot name. Secrets never go in `env`: forks and snapshots inherit it.
   async create(opts: { from?: string; type?: string; name?: string; ttlSeconds?: number | null; idempotencyKey?: string }) {
     const { idempotencyKey, ...body } = opts;
-    const r = await this.call<{ sandbox: { id: string } }>(
-      "POST",
-      "/sandboxes",
-      body,
-      idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
-    );
-    return r.sandbox.id;
+    const post = async (b: typeof body, key?: string) =>
+      (await this.call<{ sandbox: { id: string } }>("POST", "/sandboxes", b, key ? { "Idempotency-Key": key } : {})).sandbox.id;
+    try {
+      return await post(body, idempotencyKey);
+    } catch (e) {
+      // The free trial requires auto-stop of at most 2 h; paid plans keep the requested TTL.
+      if (!String(e).includes("trial_auto_stop_required")) throw e;
+      return post({ ...body, ttlSeconds: TRIAL_TTL }, idempotencyKey && `${idempotencyKey}:trial`);
+    }
   }
 
   async state(id: string): Promise<string> {

@@ -52,7 +52,7 @@ Slack / Linear ─► Worker /webhooks/* ─► Ingress agent (Chat SDK: verify,
 
 ## Deploy
 
-See [DEPLOY.md](DEPLOY.md). It deploys Robin on Cloudflare's `workers.dev` domain (no custom domain needed) and connects your Slack workspace, step by step. Linear is optional.
+See [DEPLOY.md](DEPLOY.md). It deploys Robin on `agentrobin.online` and connects your Slack workspace, step by step. Linear is optional.
 
 ## Test locally
 
@@ -89,7 +89,7 @@ This level creates real boat.dev VMs and uses your Claude seat.
 
 1. Start a tunnel to the dev server: `cloudflared tunnel --url http://localhost:5173`. It prints a URL such as `https://abc-def.trycloudflare.com`.
 2. Set `PUBLIC_URL` in `.dev.vars` to the tunnel URL, then restart `npm run dev`.
-3. Create a separate Slack app for development from [slack-manifest.yml](slack-manifest.yml), with the tunnel URL in place of `robin.YOUR-SUBDOMAIN.workers.dev`. Do the same for a Linear OAuth app (deploy step 6). Put their secrets in `.dev.vars`.
+3. Create a separate Slack app for development from [slack-manifest.yml](slack-manifest.yml), with the tunnel host in place of `agentrobin.online`. Do the same for a Linear OAuth app (deploy step 6). Put their secrets in `.dev.vars`.
 4. In the setup guide on `http://localhost:5173`, click **Connect Slack** and **Connect Linear**. After each install, the browser opens the tunnel URL, which shows 401. Go back to `localhost:5173/setup`.
 5. Invite the bot to a test channel and write `@robin look at …`, or post in a channel that you added as an alert channel. In Linear, mention or assign Robin on an issue.
 

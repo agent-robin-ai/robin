@@ -4,8 +4,9 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-20",
   "compatibility_flags": ["nodejs_compat"],
-  // Served on https://robin.<your-subdomain>.workers.dev; no custom domain needed.
-  "workers_dev": true,
+  // Cloudflare creates the DNS record and certificate; the zone must be on this account.
+  "routes": [{ "pattern": "agentrobin.online", "custom_domain": true }],
+  "workers_dev": false,
   "upload_source_maps": true,
   "keep_names": true,
   "assets": {
@@ -13,14 +14,14 @@
     "run_worker_first": ["/api/*", "/webhooks/*", "/oauth/*", "/agents/*", "/auth/*"]
   },
   "vars": {
-    // Set this to the URL that the first `npm run deploy` prints, then deploy again. See DEPLOY.md.
-    "PUBLIC_URL": "https://robin.YOUR-SUBDOMAIN.workers.dev",
+    // Must match the route above (no slash at the end).
+    "PUBLIC_URL": "https://agentrobin.online",
     // The URL name of your GitHub App: github.com/apps/<slug>.
-    "GITHUB_APP_SLUG": "robin-supergrow",
+    "GITHUB_APP_SLUG": "robinai-agent",
     // Only these email domains can sign up (comma-separated).
     "ALLOWED_EMAIL_DOMAINS": "supergrow.ai",
     // Sender for verification and reset emails; its domain must be onboarded to Email Sending.
-    "EMAIL_FROM": "robin@supergrow.ai"
+    "EMAIL_FROM": "robin@agentrobin.online"
   },
   "durable_objects": {
     "bindings": [

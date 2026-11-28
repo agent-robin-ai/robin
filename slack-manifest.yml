@@ -1,4 +1,4 @@
-# Create the app at https://api.slack.com/apps -> "From a manifest". Replace robin.YOUR-SUBDOMAIN.workers.dev with your PUBLIC_URL host.
+# Create the app at https://api.slack.com/apps -> "From a manifest". For another host, replace agentrobin.online with your PUBLIC_URL host.
 display_information:
   name: Robin
   description: Triages alerts, investigates issues, and opens PRs.
@@ -8,7 +8,7 @@ features:
     always_online: true
 oauth_config:
   redirect_urls:
-    - https://robin.YOUR-SUBDOMAIN.workers.dev/oauth/slack/callback
+    - https://agentrobin.online/oauth/slack/callback
   scopes:
     bot:
       - app_mentions:read
@@ -23,7 +23,7 @@ oauth_config:
       - assistant:write
 settings:
   event_subscriptions:
-    request_url: https://robin.YOUR-SUBDOMAIN.workers.dev/webhooks/slack
+    request_url: https://agentrobin.online/webhooks/slack
     bot_events:
       - app_mention
       - message.channels
@@ -31,6 +31,6 @@ settings:
       - message.im
   interactivity:
     is_enabled: true
-    request_url: https://robin.YOUR-SUBDOMAIN.workers.dev/webhooks/slack
+    request_url: https://agentrobin.online/webhooks/slack
   org_deploy_enabled: false
   socket_mode_enabled: false

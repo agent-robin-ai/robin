@@ -303,7 +303,7 @@ export class SnapshotWorkflow extends WorkflowEntrypoint<Env, { repo: string }> 
     });
     const boat = new Boat(await step.do("boat-key", () => getSecret(this.env, "boat_api_key")));
     const vm = await step.do("vm", STEP, async () => {
-      const id = await boat.create({ type: "default", ttlSeconds: 4 * 3600, name: `robin-snapshot-${repo.name.replace("/", "-")}`, idempotencyKey: event.instanceId });
+      const id = await boat.create({ type: "default", ttlSeconds: 2 * 3600, name: `robin-snapshot-${repo.name.replace("/", "-")}`, idempotencyKey: event.instanceId });
       await boat.waitReady(id);
       return id;
     });

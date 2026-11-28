@@ -4,9 +4,9 @@
 
 <br clear="left">
 
-This guide deploys Robin on Cloudflare's free `workers.dev` domain (no custom domain) and connects it to your Slack workspace. Linear is optional and is at the end.
+This guide deploys Robin on the domain `agentrobin.online` and connects it to your Slack workspace. Linear is optional and is at the end.
 
-When you finish, Robin runs at `https://robin.<your-subdomain>.workers.dev`. People on your team sign up with their `@supergrow.ai` email address. In Slack they write `@robin`, and alerts in the channels you choose are investigated automatically.
+When you finish, Robin runs at `https://agentrobin.online`. This guide calls that address the **Robin URL**. People on your team sign up with their `@supergrow.ai` email address. In Slack they write `@robin`, and alerts in the channels you choose are investigated automatically.
 
 Plan about one hour. Do the steps in order: later steps use values from earlier steps.
 
@@ -15,7 +15,7 @@ Plan about one hour. Do the steps in order: later steps use values from earlier 
 | Item | Why |
 |---|---|
 | A Cloudflare account on the **Workers Paid** plan ($5/month) | The free plan allows only 10 ms of CPU time per request. Password hashing alone needs more. Queues, Workflows, D1, R2, and Durable Objects are included. |
-| The `supergrow.ai` DNS zone on that Cloudflare account | Robin sends verification and password-reset emails from `robin@supergrow.ai`. If the zone is not on Cloudflare, see [Without email](#without-email). |
+| The `agentrobin.online` DNS zone on that Cloudflare account | Robin serves the console and the webhooks on this domain, and sends verification and password-reset emails from `robin@agentrobin.online`. |
 | Admin access to the Slack workspace | To create and install the Slack app. |
 | Admin access to the GitHub organization | To create and install the GitHub App. |
 | A [boat.dev](https://boat.dev) account and API key | Each Robin session runs in its own boat.dev VM. |
@@ -50,15 +50,19 @@ npx wrangler r2 bucket create robin-logs
 npx wrangler d1 migrations apply robin --remote
 ```
 
-## 3. Deploy once to get your URL
+## 3. Deploy once
+
+**Caution:** The root of `agentrobin.online` must have no DNS record. Before you deploy, delete any `A`, `AAAA`, or `CNAME` record for `agentrobin.online` (for example a parking page from the registrar) in **DNS** → **Records**.
+
+The Cloudflare account needs a `workers.dev` subdomain, even though Robin does not use it. If the account has never used Workers, open **Workers & Pages** in the dashboard once. This creates the subdomain. Without it, the deploy fails with code `10063`.
 
 ```sh
 npm run deploy
 ```
 
-The output ends with a URL like `https://robin.acme-team.workers.dev`. That is your **Robin URL**. In [wrangler.jsonc](wrangler.jsonc), set `PUBLIC_URL` to it (no slash at the end). Every link that Robin sends, and every redirect URL below, uses this value.
+This creates the Worker and connects it to `agentrobin.online`, as set in `routes` in [wrangler.jsonc](wrangler.jsonc). Cloudflare adds the DNS record and the certificate. The first visit can fail for a few minutes until the certificate is ready.
 
-If Cloudflare asks you to pick a `workers.dev` subdomain first, pick one in the dashboard (**Workers & Pages** → your subdomain) and run the deploy again.
+`PUBLIC_URL` in [wrangler.jsonc](wrangler.jsonc) is already `https://agentrobin.online`. Every link that Robin sends, and every redirect URL below, uses this value. To use another domain, change both `routes` and `PUBLIC_URL`.
 
 ## 4. Set the encryption key
 
@@ -73,10 +77,10 @@ openssl rand -base64 32 | npx wrangler secret put ENCRYPTION_KEY
 ## 5. Turn on email sending
 
 ```sh
-npx wrangler email sending enable supergrow.ai
+npx wrangler email sending enable agentrobin.online
 ```
 
-This adds the email DNS records (SPF and DKIM) to the `supergrow.ai` zone. `EMAIL_FROM` in [wrangler.jsonc](wrangler.jsonc) is already `robin@supergrow.ai`. Only `@supergrow.ai` addresses can sign up (`ALLOWED_EMAIL_DOMAINS`).
+This adds the email DNS records (SPF and DKIM) to the `agentrobin.online` zone. `EMAIL_FROM` in [wrangler.jsonc](wrangler.jsonc) is already `robin@agentrobin.online`. The sender domain does not control who can sign up: only `@supergrow.ai` addresses can sign up (`ALLOWED_EMAIL_DOMAINS`).
 
 ## 6. Create the GitHub App
 
@@ -96,7 +100,7 @@ After you create it:
 
 1. Note the **App ID**.
 2. Note the URL name in `github.com/apps/<slug>`. Put the slug in `GITHUB_APP_SLUG` in [wrangler.jsonc](wrangler.jsonc).
-3. Click **Generate a private key**. A `.pem` file downloads.
+3. Open **Credentials** in the left menu → the **Key pairs** tab, and generate a private key. A `.pem` file downloads. Robin does not use the **Client secrets** tab.
 
 ```sh
 npx wrangler secret put GITHUB_APP_ID                     # paste the App ID
@@ -107,7 +111,7 @@ Delete the `.pem` file from your Downloads folder after this step.
 
 ## 7. Create the Slack app
 
-1. Open [slack-manifest.yml](slack-manifest.yml) and replace `robin.YOUR-SUBDOMAIN.workers.dev` with your Robin URL host (3 places).
+1. Open [slack-manifest.yml](slack-manifest.yml). Its URLs already use `agentrobin.online`.
 2. Open <https://api.slack.com/apps> → **Create New App** → **From a manifest** → pick your workspace → paste the manifest → **Create**.
 3. On **Basic Information**, copy the **Client ID**, the **Client Secret**, and the **Signing Secret**:
 
@@ -129,7 +133,7 @@ If Slack refuses the manifest because the request URL fails verification: remove
 npm run deploy
 ```
 
-This deploy has the real `PUBLIC_URL`, the GitHub App slug, and all secrets.
+This deploy has the GitHub App slug and all secrets.
 
 Then go back to the Slack app → **Event Subscriptions**. If the request URL shows a red error, click **Retry**. It must show **Verified**. Robin can answer Slack's check only now, because it has the signing secret.
 
@@ -175,7 +179,7 @@ npm run deploy
 
 ## Without email
 
-If the `supergrow.ai` zone is not on your Cloudflare account, Robin cannot send verification emails, and new accounts stay unverified. Until you move the zone or onboard email sending, an admin can verify an account by hand, after checking that the person owns the address:
+If email sending is not on for `agentrobin.online` (step 5), Robin cannot send verification emails, and new accounts stay unverified. Until you turn it on, an admin can verify an account by hand, after checking that the person owns the address:
 
 ```sh
 npx wrangler d1 execute robin --remote --command "UPDATE users SET verified_at = datetime('now') WHERE email = 'name@supergrow.ai'"
@@ -209,7 +213,7 @@ Without these secrets, Robin runs with Slack only, and the Linear webhook answer
 | `@robin` gets no answer | Robin is invited to the channel. The Slack app is installed from Robin's setup page, not from the Slack dashboard. |
 | Robin says it "could not tell which repo" | Map the channel to a repo in **Settings → Routing**, or write `repo=owner/name` in the message. |
 | A snapshot build fails | The GitHub App has access to the repo. The setup command works in a clean Ubuntu VM. The error shows in the repo row. |
-| No verification email | Email sending is on for `supergrow.ai` (step 5). Check the spam folder. See [Without email](#without-email). |
+| No verification email | Email sending is on for `agentrobin.online` (step 5). Check the spam folder. See [Without email](#without-email). |
 | A sign-in loop after a key change | `ENCRYPTION_KEY` changed. Set the old value back, or sign in again (all sessions end). |
 
 To see live logs from the Worker:
@@ -220,6 +224,6 @@ npx wrangler tail
 
 ## Security notes
 
-- Your `workers.dev` URL is public. Everything except the Slack and Linear webhooks needs a signed-in, verified `@supergrow.ai` user. Slack and Linear sign their webhooks, and Robin checks each signature.
+- `agentrobin.online` is public. Everything except the Slack and Linear webhooks needs a signed-in, verified `@supergrow.ai` user. Slack and Linear sign their webhooks, and Robin checks each signature.
 - Never set `DEV_MODE` in [wrangler.jsonc](wrangler.jsonc) or as a secret. It turns off sign-in on `localhost`, for local development only.
 - Claude Code in the VM never gets a GitHub token. Robin pushes and opens PRs itself, with a one-hour token for one repo. Robin never merges.
