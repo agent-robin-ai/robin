@@ -1,0 +1,103 @@
+// Thin boat.dev REST client (https://docs.boat.dev/api/v1). fetch only, so it runs in Workers.
+
+const BASE = "https://boat.dev/api/v1";
+
+export type CommandResult = { exitCode: number | null; stdout: string; stderr: string; timedOut: boolean };
+
+export class Boat {
+  constructor(private key: string) {}
+
+  private async call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      const res = await fetch(BASE + path, {
+        method,
+        headers: { Authorization: `Bearer ${this.key}`, "Content-Type": "application/json", ...headers },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (res.status === 429 && attempt < 3) {
+        await new Promise((r) => setTimeout(r, Number(res.headers.get("Retry-After") ?? 2) * 1000));
+        continue;
+      }
+      const json = (await res.json().catch(() => ({}))) as any;
+      if (!res.ok || json.ok === false) {
+        throw new Error(`boat ${method} ${path} -> ${res.status} ${json.code ?? ""} ${json.message ?? ""}`.trim());
+      }
+      return json as T;
+    }
+  }
+
+  // `from` is a saved snapshot name. Secrets never go in `env`: forks and snapshots inherit it.
+  async create(opts: { from?: string; type?: string; name?: string; ttlSeconds?: number | null; idempotencyKey?: string }) {
+    const { idempotencyKey, ...body } = opts;
+    const r = await this.call<{ sandbox: { id: string } }>(
+      "POST",
+      "/sandboxes",
+      body,
+      idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+    );
+    return r.sandbox.id;
+  }
+
+  async state(id: string): Promise<string> {
+    const r = await this.call<{ sandbox: { state: string } }>("GET", `/sandboxes/${id}`);
+    return r.sandbox.state;
+  }
+
+  async waitReady(id: string, timeoutMs = 5 * 60_000) {
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      const s = await this.state(id);
+      if (s === "ready" || s === "idle" || s === "running") return;
+      if (s === "error" || s === "cancelled") throw new Error(`sandbox ${id} is ${s}`);
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    throw new Error(`sandbox ${id} not ready after ${timeoutMs}ms`);
+  }
+
+  exec(id: string, command: string, timeoutSeconds = 120): Promise<CommandResult> {
+    return this.call("POST", `/sandboxes/${id}/commands`, { command, timeoutSeconds });
+  }
+
+  async start(id: string, command: string): Promise<number> {
+    const r = await this.call<{ processId: number }>("POST", `/sandboxes/${id}/commands`, { command, detached: true });
+    return r.processId;
+  }
+
+  status(id: string, processId: number, stdoutOffset: number) {
+    return this.call<{ running: boolean; exitCode: number | null; stdout: string; stderr: string; stdoutNextOffset: number }>(
+      "GET",
+      `/sandboxes/${id}/commands/${processId}?stdoutOffset=${stdoutOffset}&stderrOffset=0`,
+    );
+  }
+
+  async writeFile(id: string, path: string, content: string): Promise<void> {
+    await this.call("PUT", `/sandboxes/${id}/files`, { path, content });
+  }
+
+  async saveSnapshot(id: string, name: string): Promise<void> {
+    await this.call("POST", "/saved-snapshots", { sandboxId: id, name });
+  }
+
+  async snapshotStatus(name: string): Promise<string> {
+    const r = await this.call<any>("GET", `/saved-snapshots/${encodeURIComponent(name)}`);
+    return r.status ?? r.snapshot?.status ?? r.savedSnapshot?.status ?? "unknown";
+  }
+
+  async deleteSnapshot(name: string) {
+    await this.call("DELETE", `/saved-snapshots/${encodeURIComponent(name)}`).catch(() => {});
+  }
+
+  async stop(id: string): Promise<void> {
+    await this.call("POST", `/sandboxes/${id}/stop`, {});
+  }
+
+  async resume(id: string): Promise<void> {
+    await this.call("POST", `/sandboxes/${id}/resume`, {});
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.call("DELETE", `/sandboxes/${id}`, undefined, { "X-Ascii-Confirm-Delete": id });
+  }
+}
+
+export const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;

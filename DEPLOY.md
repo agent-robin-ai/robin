@@ -1,0 +1,223 @@
+# Deploy Robin on Cloudflare with Slack
+
+This guide deploys Robin on Cloudflare's free `workers.dev` domain (no custom domain) and connects it to your Slack workspace. Linear is optional and is at the end.
+
+When you finish, Robin runs at `https://robin.<your-subdomain>.workers.dev`. People on your team sign up with their `@supergrow.ai` email address. In Slack they write `@robin`, and alerts in the channels you choose are investigated automatically.
+
+Plan about one hour. Do the steps in order: later steps use values from earlier steps.
+
+## What you need
+
+| Item | Why |
+|---|---|
+| A Cloudflare account on the **Workers Paid** plan ($5/month) | The free plan allows only 10 ms of CPU time per request. Password hashing alone needs more. Queues, Workflows, D1, R2, and Durable Objects are included. |
+| The `supergrow.ai` DNS zone on that Cloudflare account | Robin sends verification and password-reset emails from `robin@supergrow.ai`. If the zone is not on Cloudflare, see [Without email](#without-email). |
+| Admin access to the Slack workspace | To create and install the Slack app. |
+| Admin access to the GitHub organization | To create and install the GitHub App. |
+| A [boat.dev](https://boat.dev) account and API key | Each Robin session runs in its own boat.dev VM. |
+| A Claude Team or Enterprise seat for Robin | Robin runs Claude Code with a token from this seat. |
+| Node.js 22 or newer, and git | To build and deploy. |
+
+**Caution:** Robin runs Claude Code headless with a subscription token. Before you use it at scale, confirm with Anthropic that your plan permits this use. See section 1 of [PLAN.md](PLAN.md).
+
+## 1. Get the code and sign in to Cloudflare
+
+```sh
+git clone https://github.com/shashank-supergrow/robin.git
+cd robin
+npm install
+npx wrangler login
+```
+
+## 2. Create the Cloudflare resources
+
+R2 must be turned on once for the account: open the Cloudflare dashboard → **R2** → follow the prompt.
+
+```sh
+npx wrangler d1 create peer
+npx wrangler queues create peer-events
+npx wrangler queues create peer-events-dlq
+npx wrangler r2 bucket create peer-logs
+```
+
+`d1 create` prints a `database_id`. Put it in [wrangler.jsonc](wrangler.jsonc) in place of `REPLACE_WITH_ID`. Then create the tables:
+
+```sh
+npx wrangler d1 migrations apply peer --remote
+```
+
+The resource names start with `peer` (the project's code name). Users never see them.
+
+## 3. Deploy once to get your URL
+
+```sh
+npm run deploy
+```
+
+The output ends with a URL like `https://robin.acme-team.workers.dev`. That is your **Robin URL**. In [wrangler.jsonc](wrangler.jsonc), set `PUBLIC_URL` to it (no slash at the end). Every link that Robin sends, and every redirect URL below, uses this value.
+
+If Cloudflare asks you to pick a `workers.dev` subdomain first, pick one in the dashboard (**Workers & Pages** → your subdomain) and run the deploy again.
+
+## 4. Set the encryption key
+
+Robin encrypts stored tokens and signs sessions with this key.
+
+```sh
+openssl rand -base64 32 | npx wrangler secret put ENCRYPTION_KEY
+```
+
+**Caution:** Keep this key the same after setup. If it changes, Robin cannot read its stored tokens, and everyone is signed out.
+
+## 5. Turn on email sending
+
+```sh
+npx wrangler email sending enable supergrow.ai
+```
+
+This adds the email DNS records (SPF and DKIM) to the `supergrow.ai` zone. `EMAIL_FROM` in [wrangler.jsonc](wrangler.jsonc) is already `robin@supergrow.ai`. Only `@supergrow.ai` addresses can sign up (`ALLOWED_EMAIL_DOMAINS`).
+
+## 6. Create the GitHub App
+
+In GitHub, open your organization → **Settings** → **Developer settings** → **GitHub Apps** → **New GitHub App**.
+
+| Field | Value |
+|---|---|
+| GitHub App name | `Robin (Supergrow)`, or any name |
+| Homepage URL | your Robin URL |
+| Setup URL | `<Robin URL>/oauth/github/callback` |
+| Redirect on update | on |
+| Webhook → Active | **off** (Robin does not use GitHub webhooks yet) |
+| Repository permissions | **Contents**: Read and write · **Pull requests**: Read and write · **Metadata**: Read-only |
+| Where can this GitHub App be installed? | Only on this account |
+
+After you create it:
+
+1. Note the **App ID**.
+2. Note the URL name in `github.com/apps/<slug>`. Put the slug in `GITHUB_APP_SLUG` in [wrangler.jsonc](wrangler.jsonc).
+3. Click **Generate a private key**. A `.pem` file downloads.
+
+```sh
+npx wrangler secret put GITHUB_APP_ID                     # paste the App ID
+npx wrangler secret put GITHUB_APP_PRIVATE_KEY < ~/Downloads/<your-app>.private-key.pem
+```
+
+Delete the `.pem` file from your Downloads folder after this step.
+
+## 7. Create the Slack app
+
+1. Open [slack-manifest.yml](slack-manifest.yml) and replace `robin.YOUR-SUBDOMAIN.workers.dev` with your Robin URL host (3 places).
+2. Open <https://api.slack.com/apps> → **Create New App** → **From a manifest** → pick your workspace → paste the manifest → **Create**.
+3. On **Basic Information**, copy the **Client ID**, the **Client Secret**, and the **Signing Secret**:
+
+```sh
+npx wrangler secret put SLACK_CLIENT_ID
+npx wrangler secret put SLACK_CLIENT_SECRET
+npx wrangler secret put SLACK_SIGNING_SECRET
+```
+
+4. Optional: on **Basic Information** → **Display Information**, upload `public/icon.png` as the app icon.
+
+Do not click **Install to Workspace** in the Slack dashboard. Robin installs itself from its own setup page in step 10, so that it can store the workspace token.
+
+If Slack refuses the manifest because the request URL fails verification: remove the `event_subscriptions` and `interactivity` blocks from the manifest, create the app, and set the three secrets above. After step 8, add the request URL `<Robin URL>/webhooks/slack` by hand under **Event Subscriptions** (with the bot events `app_mention`, `message.channels`, `message.groups`, `message.im`) and under **Interactivity & Shortcuts**.
+
+## 8. Deploy again
+
+```sh
+npm run deploy
+```
+
+This deploy has the real `PUBLIC_URL`, the GitHub App slug, and all secrets.
+
+Then go back to the Slack app → **Event Subscriptions**. If the request URL shows a red error, click **Retry**. It must show **Verified**. Robin can answer Slack's check only now, because it has the signing secret.
+
+## 9. Create your account
+
+1. Open `<Robin URL>/signup`.
+2. Enter your name, your `@supergrow.ai` email, and a password of at least 10 characters.
+3. Open the verification email and click **Verify email**. You are signed in, and the setup page opens.
+
+Your teammates sign up the same way. Anyone with a verified `@supergrow.ai` address can use Robin.
+
+## 10. Finish the setup in Robin
+
+The setup page lists five steps. Each one opens when you click it.
+
+1. **GitHub** → **Install on GitHub** → select the repos Robin may work on → **Install**. You come back to Robin.
+2. **Claude and sandbox**:
+   - On a computer signed in to Robin's Claude seat, run `claude setup-token` and paste the token.
+   - Paste your boat.dev API key (`boat api-key create robin`, or the boat.dev dashboard).
+3. **Repositories** → pick repos from the list → optionally enter a setup command, for example `npm ci` → **Add**. Robin builds a snapshot of each repo (a few minutes). The row shows **Snapshot … ago** when it is ready.
+4. **Slack** → **Add to Slack** → **Allow**. Then pick your **alert channels** (for example the channel where Sentry or Datadog posts) → **Save**.
+5. **Routing** (shown when you have more than one repo): map each Slack channel to the repos it talks about.
+
+Click **Open Robin** when the required steps show a check mark.
+
+## 11. Try it
+
+- In Slack, invite Robin to a channel: `/invite @robin`.
+- Write `@robin why does checkout return 500 for EU customers?`. Robin answers in the thread, and posts a link to the session in the console.
+- Post a test message in an alert channel. Robin investigates it and asks **Shall I fix** / **I will fix it** in the thread.
+- In the console, open the session. You can follow the work, review the diff, and send review comments.
+
+Each Slack thread is one session. A reply in the thread continues the same session.
+
+## Updating Robin later
+
+```sh
+git pull
+npm install
+npx wrangler d1 migrations apply peer --remote   # only when a pull adds a migration
+npm run deploy
+```
+
+## Without email
+
+If the `supergrow.ai` zone is not on your Cloudflare account, Robin cannot send verification emails, and new accounts stay unverified. Until you move the zone or onboard email sending, an admin can verify an account by hand, after checking that the person owns the address:
+
+```sh
+npx wrangler d1 execute peer --remote --command "UPDATE users SET verified_at = datetime('now') WHERE email = 'name@supergrow.ai'"
+```
+
+**Caution:** Verify only people you know. A manual verification skips the proof that the person owns the inbox.
+
+## Optional: Linear
+
+1. In Linear, open **Settings** → **API** → **OAuth applications** → **New**:
+   - Callback URL: `<Robin URL>/oauth/linear/callback`
+   - Webhook URL: `<Robin URL>/webhooks/linear`, with **Agent session events** turned on
+2. Set the secrets and deploy:
+
+```sh
+npx wrangler secret put LINEAR_CLIENT_ID
+npx wrangler secret put LINEAR_CLIENT_SECRET
+npx wrangler secret put LINEAR_WEBHOOK_SECRET
+npm run deploy
+```
+
+3. In Robin, open **Settings** → **Linear** → **Connect Linear**.
+
+Without these secrets, Robin runs with Slack only, and the Linear webhook answers "not configured".
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Slack shows the request URL as not verified | `SLACK_SIGNING_SECRET` is set, and you deployed after setting it (step 8). Run `npx wrangler tail` and click **Retry** in Slack. |
+| `@robin` gets no answer | Robin is invited to the channel. The Slack app is installed from Robin's setup page, not from the Slack dashboard. |
+| Robin says it "could not tell which repo" | Map the channel to a repo in **Settings → Routing**, or write `repo=owner/name` in the message. |
+| A snapshot build fails | The GitHub App has access to the repo. The setup command works in a clean Ubuntu VM. The error shows in the repo row. |
+| No verification email | Email sending is on for `supergrow.ai` (step 5). Check the spam folder. See [Without email](#without-email). |
+| A sign-in loop after a key change | `ENCRYPTION_KEY` changed. Set the old value back, or sign in again (all sessions end). |
+
+To see live logs from the Worker:
+
+```sh
+npx wrangler tail
+```
+
+## Security notes
+
+- Your `workers.dev` URL is public. Everything except the Slack and Linear webhooks needs a signed-in, verified `@supergrow.ai` user. Slack and Linear sign their webhooks, and Robin checks each signature.
+- Never set `DEV_MODE` in [wrangler.jsonc](wrangler.jsonc) or as a secret. It turns off sign-in on `localhost`, for local development only.
+- Claude Code in the VM never gets a GitHub token. Robin pushes and opens PRs itself, with a one-hour token for one repo. Robin never merges.

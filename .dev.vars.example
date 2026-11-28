@@ -1,0 +1,15 @@
+# Copy to .dev.vars for `npm run dev`. Never commit .dev.vars.
+DEV_MODE=true
+# Use the tunnel URL here when you test Slack or Linear webhooks.
+PUBLIC_URL=http://localhost:5173
+ENCRYPTION_KEY=
+SLACK_SIGNING_SECRET=
+SLACK_CLIENT_ID=
+SLACK_CLIENT_SECRET=
+LINEAR_CLIENT_ID=
+LINEAR_CLIENT_SECRET=
+LINEAR_WEBHOOK_SECRET=
+GITHUB_APP_SLUG=
+GITHUB_APP_ID=
+# Paste the whole .pem file between the double quotes; multi-line values work.
+GITHUB_APP_PRIVATE_KEY=""

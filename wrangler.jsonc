@@ -1,0 +1,49 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "robin",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat"],
+  // Served on https://robin.<your-subdomain>.workers.dev; no custom domain needed.
+  "workers_dev": true,
+  "upload_source_maps": true,
+  "keep_names": true,
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/webhooks/*", "/oauth/*", "/agents/*", "/auth/*"]
+  },
+  "vars": {
+    // Set this to the URL that the first `npm run deploy` prints, then deploy again. See DEPLOY.md.
+    "PUBLIC_URL": "https://robin.YOUR-SUBDOMAIN.workers.dev",
+    // The URL name of your GitHub App: github.com/apps/<slug>.
+    "GITHUB_APP_SLUG": "robin-supergrow",
+    // Only these email domains can sign up (comma-separated).
+    "ALLOWED_EMAIL_DOMAINS": "supergrow.ai",
+    // Sender for verification and reset emails; its domain must be onboarded to Email Sending.
+    "EMAIL_FROM": "robin@supergrow.ai"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "Ingress", "class_name": "Ingress" },
+      { "name": "TaskAgent", "class_name": "TaskAgent" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ingress", "TaskAgent"] }],
+  "workflows": [
+    { "name": "peer-task", "binding": "TASK_WORKFLOW", "class_name": "TaskWorkflow" },
+    { "name": "peer-snapshot", "binding": "SNAPSHOT_WORKFLOW", "class_name": "SnapshotWorkflow" }
+  ],
+  "queues": {
+    "producers": [{ "binding": "EVENTS", "queue": "peer-events" }],
+    "consumers": [
+      { "queue": "peer-events", "max_batch_size": 10, "max_retries": 5, "dead_letter_queue": "peer-events-dlq" }
+    ]
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "peer", "database_id": "REPLACE_WITH_ID", "migrations_dir": "migrations" }],
+  "send_email": [{ "name": "EMAIL" }],
+  // Slows password guessing and signup spam: 10 attempts per minute per key.
+  "ratelimits": [{ "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
+  "r2_buckets": [{ "binding": "LOGS", "bucket_name": "peer-logs" }],
+  "triggers": { "crons": ["0 3 * * *"] },
+  "observability": { "enabled": true }
+}
