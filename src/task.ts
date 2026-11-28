@@ -55,9 +55,9 @@ export class TaskAgent extends Agent<Env, TaskState> {
     this.sql`CREATE TABLE IF NOT EXISTS diff (repo TEXT, path TEXT, status TEXT, original TEXT, modified TEXT, additions INTEGER, deletions INTEGER, PRIMARY KEY (repo, path))`;
   }
 
-  // The Worker authenticates the request and sets x-peer-user; a browser cannot set it.
+  // The Worker authenticates the request and sets x-robin-user; a browser cannot set it.
   onConnect(conn: Connection, ctx: ConnectionContext) {
-    conn.setState({ user: ctx.request.headers.get("x-peer-user") ?? "teammate" });
+    conn.setState({ user: ctx.request.headers.get("x-robin-user") ?? "teammate" });
   }
 
   private caller(): string {

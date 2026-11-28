@@ -68,12 +68,12 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
     const primaryPr = () => prs[s.repo ?? ""] ?? Object.values(prs)[0];
 
     const claude = async (stage: Stage, label: string, prompt: string) => {
-      await step.do(`${label}:prompt`, STEP, () => boat.writeFile(vm, `.peer/prompt-${label}.md`, prompt));
+      await step.do(`${label}:prompt`, STEP, () => boat.writeFile(vm, `.robin/prompt-${label}.md`, prompt));
       const sid = hasSession ? await step.do(`${label}:session`, async () => (await agent.info())!.sessionId ?? "") : "";
       const readOnly = stage === "triage" || stage === "docs";
       const cmd = [
-        "set -a; . ~/.peer/claude.env; set +a; cd ~/work &&",
-        `claude -p "$(cat ~/.peer/prompt-${label}.md)" --output-format stream-json --verbose --dangerously-skip-permissions`,
+        "set -a; . ~/.robin/claude.env; set +a; cd ~/work &&",
+        `claude -p "$(cat ~/.robin/prompt-${label}.md)" --output-format stream-json --verbose --dangerously-skip-permissions`,
         sid ? `--resume ${shq(sid)}` : "",
         readOnly ? "--disallowedTools Edit Write NotebookEdit" : "",
       ].join(" ");
@@ -93,8 +93,8 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
 
     // Claude never sees a GitHub token: only clone, fetch, and push get one for one repo, and the file is removed right after.
     const withGit = async (repo: string, label: string, command: string) => {
-      await boat.writeFile(vm, ".peer/gh.env", envFile({ GH_TOKEN: await repoToken(this.env, repo) }));
-      const r = await boat.exec(vm, `chmod 600 ~/.peer/gh.env; set -a; . ~/.peer/gh.env; set +a; ${command}; ec=$?; rm -f ~/.peer/gh.env; exit $ec`, 600);
+      await boat.writeFile(vm, ".robin/gh.env", envFile({ GH_TOKEN: await repoToken(this.env, repo) }));
+      const r = await boat.exec(vm, `chmod 600 ~/.robin/gh.env; set -a; . ~/.robin/gh.env; set +a; ${command}; ec=$?; rm -f ~/.robin/gh.env; exit $ec`, 600);
       if (r.exitCode !== 0) throw new Error(`${label} (${repo}) failed: ${r.stderr.slice(-1000)}`);
       return r.stdout;
     };
@@ -178,15 +178,15 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
       });
 
       vm = await step.do("vm", STEP, async () => {
-        const id = await boat.create({ from: primary.snapshot!, type: "default", ttlSeconds: null, name: `peer-${s.branch}`, idempotencyKey: this.workflowId });
+        const id = await boat.create({ from: primary.snapshot!, type: "default", ttlSeconds: null, name: `robin-${s.branch}`, idempotencyKey: this.workflowId });
         await boat.waitReady(id);
         return id;
       });
       await step.do("vm:save", () => agent.setStatus(s.status, { vmId: vm, live: true }));
 
       await step.do("prepare", STEP, async () => {
-        await boat.writeFile(vm, ".peer/claude.env", envFile({ CLAUDE_CODE_OAUTH_TOKEN: await getSecret(this.env, "claude_token") }));
-        await boat.exec(vm, "chmod 600 ~/.peer/claude.env", 30);
+        await boat.writeFile(vm, ".robin/claude.env", envFile({ CLAUDE_CODE_OAUTH_TOKEN: await getSecret(this.env, "claude_token") }));
+        await boat.exec(vm, "chmod 600 ~/.robin/claude.env", 30);
         for (const [name, body] of Object.entries(SUBAGENTS)) await boat.writeFile(vm, `.claude/agents/${name}.md`, body);
         // The snapshot has the primary repo at ~/repo; every repo lives under ~/work so Claude sees them side by side.
         const r = await boat.exec(
@@ -303,16 +303,16 @@ export class SnapshotWorkflow extends WorkflowEntrypoint<Env, { repo: string }> 
     });
     const boat = new Boat(await step.do("boat-key", () => getSecret(this.env, "boat_api_key")));
     const vm = await step.do("vm", STEP, async () => {
-      const id = await boat.create({ type: "default", ttlSeconds: 4 * 3600, name: `peer-snapshot-${repo.name.replace("/", "-")}`, idempotencyKey: event.instanceId });
+      const id = await boat.create({ type: "default", ttlSeconds: 4 * 3600, name: `robin-snapshot-${repo.name.replace("/", "-")}`, idempotencyKey: event.instanceId });
       await boat.waitReady(id);
       return id;
     });
     try {
       await step.do("clone", STEP, async () => {
-        await boat.writeFile(vm, ".peer/gh.env", envFile({ GH_TOKEN: await repoToken(this.env, repo.name) }));
+        await boat.writeFile(vm, ".robin/gh.env", envFile({ GH_TOKEN: await repoToken(this.env, repo.name) }));
         const r = await boat.exec(
           vm,
-          `set -a; . ~/.peer/gh.env; set +a; rm -rf ~/repo && ` +
+          `set -a; . ~/.robin/gh.env; set +a; rm -rf ~/repo && ` +
             `git clone --branch ${shq(repo.base_branch)} "https://x-access-token:$GH_TOKEN@github.com/${repo.name}.git" ~/repo && ` +
             `git -C ~/repo remote set-url origin https://github.com/${repo.name}.git`,
           600,
@@ -323,7 +323,7 @@ export class SnapshotWorkflow extends WorkflowEntrypoint<Env, { repo: string }> 
         const r = await runDetached(step, boat, vm, "setup", `cd ~/repo && (${repo.setup_command}) 2>&1`, async () => {});
         if (r.exitCode !== 0) throw new Error(`setup command failed with exit code ${r.exitCode}`);
       }
-      await step.do("scrub", STEP, () => boat.exec(vm, "rm -f ~/.peer/gh.env; history -c || true", 30));
+      await step.do("scrub", STEP, () => boat.exec(vm, "rm -f ~/.robin/gh.env; history -c || true", 30));
 
       const name = `peer-${repo.name.replace("/", "-")}-${Date.now()}`;
       await step.do("save", STEP, () => boat.saveSnapshot(vm, name));

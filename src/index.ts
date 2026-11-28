@@ -204,7 +204,7 @@ export default {
     if (p.startsWith("/agents/task-agent/")) {
       // TaskAgent reads the author of console messages from this header; overwrite whatever the client sent.
       const authed = new Request(req);
-      authed.headers.set("x-peer-user", user.name);
+      authed.headers.set("x-robin-user", user.name);
       return (await routeAgentRequest(authed, env)) ?? new Response("Not found", { status: 404 });
     }
     return new Response("Not found", { status: 404 });

@@ -27,7 +27,7 @@ export function OnboardingPage({ setup, reload }: { setup: SetupState; reload: (
   };
 
   return (
-    <div className="min-h-svh bg-sidebar px-4 py-12">
+    <div className="min-h-svh bg-sidebar px-4 py-12 flex flex-col items-center justify-center">
       <div className="mx-auto max-w-xl">
         <Wordmark className="mb-8 h-8" />
         <h1 className="text-xl font-semibold tracking-tight">Set up Robin</h1>

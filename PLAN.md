@@ -1,6 +1,6 @@
-# Peer: build plan (Cloudflare and boat.dev)
+# Robin: build plan (Cloudflare and boat.dev)
 
-Peer is an agentic SWE harness. It listens to GitHub, Linear, and Slack. It triages alerts and failures automatically. Users can tag it in all three sources to triage, write documentation, or fix a task. It does the work in a boat.dev sandbox, opens a PR, and shows its work in a console.
+Robin is an agentic SWE harness. It listens to GitHub, Linear, and Slack. It triages alerts and failures automatically. Users can tag it in all three sources to triage, write documentation, or fix a task. It does the work in a boat.dev sandbox, opens a PR, and shows its work in a console.
 
 The control plane runs on Cloudflare: Workers, Queues, Durable Objects (through the Agents SDK), Workflows, D1, R2, and Access. The sandboxes run on [boat.dev](https://boat.dev/).
 
@@ -17,7 +17,7 @@ This changes the design:
 
 ## 2. Facts and limits that change the design
 
-| Fact or limit | Effect on Peer | What to do |
+| Fact or limit | Effect on Robin | What to do |
 |---|---|---|
 | A boat.dev sandbox is a full, persistent Ubuntu VM with Docker, SSH, snapshots, and forks. It has Claude Code support ([boat.dev](https://boat.dev/)). | Tests that use `docker compose` can run. The VM keeps its files between runs, so `claude --resume` works with no extra steps. | Keep one VM for each task until its PR closes. |
 | I found no public API docs for boat.dev. Its features come from its own marketing pages. | The plan assumes an HTTP API for create, fork, exec, logs, stop, and delete. This is not confirmed. | Get the API docs from boat.dev in phase 0. Check that its SDK runs in Workers with `nodejs_compat`. If it does not, call the HTTP API with `fetch`. |
@@ -40,14 +40,14 @@ This changes the design:
 Slack / GitHub / Linear
         │ webhooks
         ▼
-┌──────── Worker: peer-ingress (thin) ─────────┐
+┌──────── Worker: robin-ingress (thin) ─────────┐
 │ Checks signatures, answers Slack challenge,   │
 │ acks in < 3 s, sends first Linear "thought"   │
 │ Chat SDK adapters parse mentions and buttons  │
 │ env.EVENTS.send(normalized event)             │
 └───────────────────────┬───────────────────────┘
                         ▼
-┌──────── Queue: peer-events (+ dead-letter queue) ────────┐
+┌──────── Queue: robin-events (+ dead-letter queue) ────────┐
 │ Consumer: computes dedup key → getAgentByName(TaskAgent) │
 │ Retries if TaskAgent fails; failed events go to the DLQ  │
 └───────────────────────┬──────────────────────────────────┘
@@ -76,7 +76,7 @@ Cron Trigger: nightly refresh of the boat.dev repo snapshots
 | Part | Product or library | Reason |
 |---|---|---|
 | Webhook ingress | Thin Worker | Queues cannot take webhooks directly: the [Queues HTTP API](https://developers.cloudflare.com/changelog/post/2025-05-09-publish-to-queues-via-http/) needs a Cloudflare API token that Slack, GitHub, and Linear cannot send. The Worker checks the signature of each source, answers the Slack `url_verification` challenge, and replies in less than 3 seconds. It sends the first Linear `thought` activity, because Linear needs it in less than 10 seconds. It does no other work. |
-| Event buffer | [Queues](https://developers.cloudflare.com/queues/) (`peer-events`) with a dead-letter queue | The Worker puts each event in the queue. The consumer sends the event to the correct `TaskAgent`. If the `TaskAgent` fails, the queue tries again. After the last retry, the event goes to the dead-letter queue, so Peer does not lose an alert. |
+| Event buffer | [Queues](https://developers.cloudflare.com/queues/) (`robin-events`) with a dead-letter queue | The Worker puts each event in the queue. The consumer sends the event to the correct `TaskAgent`. If the `TaskAgent` fails, the queue tries again. After the last retry, the event goes to the dead-letter queue, so Robin does not lose an alert. |
 | Multi-source tagging | [Chat SDK](https://vercel.com/blog/chat-sdk-brings-agents-to-your-users) (`chat`, `@chat-adapter/slack`, `/github`, `/linear`) with the [`agents/chat-sdk` state adapter](https://developers.cloudflare.com/agents/api-reference/chat-sdk/) | It gives one mention handler for all three sources. In the Worker, the handler only puts the event in the queue. `TaskAgent` uses the Chat SDK to post replies in the thread. Cloudflare maintains the state adapter, so you do not need Redis. The Chat SDK is in public beta, so pin the version. |
 | Task state and live logs | [Agents SDK](https://developers.cloudflare.com/agents/) `Agent` class (`TaskAgent`) | Each task is one Durable Object with its own SQLite. The Durable Object name is the dedup key, so a repeated alert goes to the same task automatically. The console connects with `useAgent` and gets live state over WebSocket. |
 | Durable flow | [Workflows](https://developers.cloudflare.com/agents/api-reference/run-workflows/) (`AgentWorkflow`) with `step.waitForEvent` | A "Shall I fix?" question can wait for days. A button click sends the event that continues the workflow. |
@@ -99,7 +99,7 @@ Cron Trigger: nightly refresh of the boat.dev repo snapshots
 ### Alert and failure flow (automatic)
 
 1. A source sends an event. Examples are a GitHub `workflow_run` failure, a Sentry or Datadog post in an alert channel, or a Linear issue with an `incident` label.
-2. The ingress Worker checks the signature and puts the event in the `peer-events` queue. The queue consumer computes the dedup key. It sends the event to the `TaskAgent` with that name. If the task already exists, the task adds the event to its history.
+2. The ingress Worker checks the signature and puts the event in the `robin-events` queue. The queue consumer computes the dedup key. It sends the event to the `TaskAgent` with that name. If the task already exists, the task adds the event to its history.
 3. `TaskAgent` starts an `AgentWorkflow`. The workflow forks a VM from the repo snapshot. The triager and investigator subagents run in read-only mode.
 4. The agent posts the findings in the same thread with the buttons **Shall I fix** and **I will fix it**.
 5. The workflow stops at `step.waitForEvent`. If the user clicks "fix", the implementer subagent writes the fix. The reviewer subagent checks it. Then the agent opens a PR and posts the link in the thread.
@@ -107,7 +107,7 @@ Cron Trigger: nightly refresh of the boat.dev repo snapshots
 
 ### Tag flow (on request)
 
-A user writes `@peer triage`, `@peer docs`, or `@peer fix` in Slack, GitHub, or Linear. The same pipeline runs from step 3 with the mode that the user selected.
+A user writes `@robin triage`, `@robin docs`, or `@robin fix` in Slack, GitHub, or Linear. The same pipeline runs from step 3 with the mode that the user selected.
 
 ### Review flow
 
@@ -120,7 +120,7 @@ You leave comments in the console diff, or in the GitHub PR. `TaskAgent` runs a 
 | Phase | Scope | Done when |
 |---|---|---|
 | 0. Tests (1 week) | Answer from Anthropic about the subscription. Get the boat.dev API docs. A Worker forks a boat.dev VM, runs `claude -p` with an OAuth token on your largest repo, and pushes a PR. Measure the fork time and the cost of one task. | One PR comes from a VM that a Worker started, with no manual steps. |
-| 1. GitHub path | GitHub App, ingress Worker, `peer-events` queue, `TaskAgent`, `@peer` in an issue or PR, a VM run, a PR, and a console page with live logs. | A tag on an issue gives a PR and visible logs. |
+| 1. GitHub path | GitHub App, ingress Worker, `robin-events` queue, `TaskAgent`, `@robin` in an issue or PR, a VM run, a PR, and a console page with live logs. | A tag on an issue gives a PR and visible logs. |
 | 2. Slack and Linear | Chat SDK adapters and Linear agent sessions. Replies go in the same thread. | You can tag the agent in all three sources. |
 | 3. Alerts | Alert channel and CI failure listeners, dedup by Durable Object name, auto triage, and the fix buttons with `step.waitForEvent`. | A failed CI run gets a triage reply and the buttons in less than 5 minutes. |
 | 4. Console depth | Subagent tree, Monaco diff review, and review comments sent back to the agent. | You can review and change a PR without GitHub. |
@@ -128,13 +128,13 @@ You leave comments in the console diff, or in the GitHub PR. `TaskAgent` runs a 
 
 ### Build status (2026-11-28)
 
-Phases 2 to 5 are built for Slack and Linear. Peer connects to GitHub through a GitHub App that an org admin installs on selected repos. GitHub tagging and GitHub webhooks (the rest of phase 1) are not built. These parts of the build are different from the design above:
+Phases 2 to 5 are built for Slack and Linear. Robin connects to GitHub through a GitHub App that an org admin installs on selected repos. GitHub tagging and GitHub webhooks (the rest of phase 1) are not built. These parts of the build are different from the design above:
 
-- Claude Code never gets a GitHub token. Claude commits. The workflow gets a one-hour token for one repo, pushes the branch, and opens the PR through the GitHub API as `peer[bot]`.
+- Claude Code never gets a GitHub token. Claude commits. The workflow gets a one-hour token for one repo, pushes the branch, and opens the PR through the GitHub API as `robin[bot]`.
 
 - The Chat SDK runs in an `Ingress` Durable Object, because its Cloudflare state adapter needs a parent agent. The Worker sends `/webhooks/*` to `Ingress`, and `Ingress` puts the events in the queue.
-- Peer serves one team. The settings are global, not one set for each org.
-- Alerts come only from Slack alert channels. A Linear issue reaches Peer when a user tags or assigns Peer.
+- Robin serves one team. The settings are global, not one set for each org.
+- Alerts come only from Slack alert channels. A Linear issue reaches Robin when a user tags or assigns Robin.
 - `TaskWorkflow` polls the boat.dev process output every 10 seconds, because a workflow step can run for 30 minutes at most.
 
 ## 7. Safety rules (do not remove these)

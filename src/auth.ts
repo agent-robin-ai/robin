@@ -8,7 +8,7 @@ const unb64u = (s: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(s.re
 const cookie = (req: Request, name: string) => req.headers.get("Cookie")?.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))?.[1];
 const json = (data: unknown, status = 200, headers: HeadersInit = {}) => Response.json(data, { status, headers });
 
-const SESSION = "peer_session";
+const SESSION = "robin_session";
 const SESSION_DAYS = 14;
 const PBKDF2_ITERATIONS = 100_000; // Workers caps PBKDF2 at 100k iterations.
 const MIN_PASSWORD = 10;
@@ -60,7 +60,7 @@ export function normalizeEmail(env: Env, raw: unknown): string {
 async function sessionKey(env: Env) {
   const base = await crypto.subtle.importKey("raw", unb64u(env.ENCRYPTION_KEY), "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: enc.encode("peer-session") },
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: enc.encode("robin-session") },
     base,
     { name: "HMAC", hash: "SHA-256", length: 256 },
     false,
@@ -135,7 +135,7 @@ async function useToken(env: Env, token: string, purpose: "verify" | "reset") {
 
 async function sendLink(env: Env, to: string, subject: string, intro: string, link: string, cta: string) {
   // Local dev has no mail domain: print the link so the flow can still be tested.
-  if (env.DEV_MODE === "true") console.log(`[peer] ${subject} for ${to}: ${link}`);
+  if (env.DEV_MODE === "true") console.log(`[robin] ${subject} for ${to}: ${link}`);
   if (!env.EMAIL) return;
   await env.EMAIL.send({
     to,

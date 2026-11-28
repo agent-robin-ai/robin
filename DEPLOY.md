@@ -38,19 +38,17 @@ npx wrangler login
 R2 must be turned on once for the account: open the Cloudflare dashboard → **R2** → follow the prompt.
 
 ```sh
-npx wrangler d1 create peer
-npx wrangler queues create peer-events
-npx wrangler queues create peer-events-dlq
-npx wrangler r2 bucket create peer-logs
+npx wrangler d1 create robin
+npx wrangler queues create robin-events
+npx wrangler queues create robin-events-dlq
+npx wrangler r2 bucket create robin-logs
 ```
 
-`d1 create` prints a `database_id`. Put it in [wrangler.jsonc](wrangler.jsonc) in place of `REPLACE_WITH_ID`. Then create the tables:
+`d1 create` prints a `database_id`. Put it in [wrangler.jsonc](wrangler.jsonc) as the `database_id` of the `DB` binding. Then create the tables:
 
 ```sh
-npx wrangler d1 migrations apply peer --remote
+npx wrangler d1 migrations apply robin --remote
 ```
-
-The resource names start with `peer` (the project's code name). Users never see them.
 
 ## 3. Deploy once to get your URL
 
@@ -171,7 +169,7 @@ Each Slack thread is one session. A reply in the thread continues the same sessi
 ```sh
 git pull
 npm install
-npx wrangler d1 migrations apply peer --remote   # only when a pull adds a migration
+npx wrangler d1 migrations apply robin --remote   # only when a pull adds a migration
 npm run deploy
 ```
 
@@ -180,7 +178,7 @@ npm run deploy
 If the `supergrow.ai` zone is not on your Cloudflare account, Robin cannot send verification emails, and new accounts stay unverified. Until you move the zone or onboard email sending, an admin can verify an account by hand, after checking that the person owns the address:
 
 ```sh
-npx wrangler d1 execute peer --remote --command "UPDATE users SET verified_at = datetime('now') WHERE email = 'name@supergrow.ai'"
+npx wrangler d1 execute robin --remote --command "UPDATE users SET verified_at = datetime('now') WHERE email = 'name@supergrow.ai'"
 ```
 
 **Caution:** Verify only people you know. A manual verification skips the proof that the person owns the inbox.
