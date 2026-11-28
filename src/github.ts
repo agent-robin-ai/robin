@@ -70,6 +70,13 @@ export async function ghRead(env: Env, repo: string, path: string, accept = "app
   return res;
 }
 
+// The GitHub App's bot user, so commits show as robinai-agent[bot] and never link to a stranger's account.
+export async function botIdentity(env: Env, repo: string): Promise<{ name: string; email: string }> {
+  const name = `${env.GITHUB_APP_SLUG}[bot]`;
+  const user = (await (await ghRead(env, repo, `/users/${encodeURIComponent(name)}`)).json()) as { id: number };
+  return { name, email: `${user.id}+${name}@users.noreply.github.com` };
+}
+
 export async function installationRepos(env: Env): Promise<{ name: string; defaultBranch: string }[]> {
   const id = await installationId(env);
   const { token } = await gh<{ token: string }>(`/app/installations/${id}/access_tokens`, await appAuth(env), { method: "POST" });

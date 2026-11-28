@@ -89,3 +89,23 @@ export function lineStats(original: string, modified: string): { additions: numb
   for (const n of pool.values()) deletions += n;
   return { additions, deletions };
 }
+
+// Every readable part of a Slack alert, once each: text, attachments (title, link, fields), and blocks.
+export function slackAlertText(raw: any, text: string): string {
+  const parts: string[] = [text];
+  for (const a of raw.attachments ?? []) {
+    parts.push(a.pretext, a.title, a.title_link, a.text ?? a.fallback);
+    for (const f of a.fields ?? []) parts.push(f.title ? `${f.title}: ${f.value}` : f.value);
+  }
+  const blockText = (t: any) => (typeof t === "string" ? t : t?.text);
+  for (const b of raw.blocks ?? []) {
+    parts.push(blockText(b.text));
+    for (const f of b.fields ?? []) parts.push(blockText(f));
+    for (const e of b.elements ?? []) parts.push(blockText(e), e.url);
+  }
+  const seen = new Set<string>();
+  return parts
+    .map((p) => (typeof p === "string" ? p.trim() : ""))
+    .filter((p) => p && !seen.has(p) && seen.add(p))
+    .join("\n");
+}

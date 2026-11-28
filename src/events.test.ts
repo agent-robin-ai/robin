@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alertFingerprint, lineStats, parseDecision, parseMode, splitCompleteLines } from "./events.ts";
+import { alertFingerprint, lineStats, parseDecision, parseMode, slackAlertText, splitCompleteLines } from "./events.ts";
 
 test("same alert with different ids and counts has one fingerprint", () => {
   const a = alertFingerprint("C1", "[prod] TypeError in checkout (event 8f3a9c21d) — 12 users\nstack...");
@@ -36,4 +36,15 @@ test("lineStats counts added and removed lines", () => {
   assert.deepEqual(lineStats("", "x\ny"), { additions: 2, deletions: 0 });
   assert.deepEqual(lineStats("x\ny\n", ""), { additions: 0, deletions: 2 });
   assert.deepEqual(lineStats("same\n", "same\n"), { additions: 0, deletions: 0 });
+});
+
+test("slackAlertText keeps every part of a Sentry alert once", () => {
+  const raw = {
+    attachments: [{ title: "TypeError: x is undefined", title_link: "https://sentry.io/issues/1", text: "checkout.ts in createCheckout", fields: [{ title: "environment", value: "production" }] }],
+    blocks: [{ type: "section", text: { type: "mrkdwn", text: "TypeError: x is undefined" } }, { type: "context", elements: [{ type: "mrkdwn", text: "Events: 12" }] }],
+  };
+  assert.equal(
+    slackAlertText(raw, "New issue"),
+    "New issue\nTypeError: x is undefined\nhttps://sentry.io/issues/1\ncheckout.ts in createCheckout\nenvironment: production\nEvents: 12",
+  );
 });

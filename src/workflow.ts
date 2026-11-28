@@ -4,7 +4,7 @@ import { shq } from "./boat";
 import { sandboxFor, type Sandbox } from "./sandbox";
 import { splitCompleteLines } from "./events";
 import { getSecret, listRepos, repoDir } from "./settings";
-import { linkPrs, openPr, repoToken } from "./github";
+import { botIdentity, linkPrs, openPr, repoToken } from "./github";
 import { SUBAGENTS, stagePrompt, type Stage } from "./prompts";
 import { reposOf, type Message, type Status, type TaskAgent, type TaskState } from "./task";
 
@@ -192,9 +192,11 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
         await boat.exec(vm, "chmod 600 ~/.robin/claude.env", 30);
         for (const [name, body] of Object.entries(SUBAGENTS)) await boat.writeFile(vm, `.claude/agents/${name}.md`, body);
         // The snapshot has the primary repo at ~/repo; every repo lives under ~/work so Claude sees them side by side.
+        // A plain address like robin@users.noreply.github.com belongs to a real GitHub user.
+        const bot = await botIdentity(this.env, primary.name);
         const r = await boat.exec(
           vm,
-          `mkdir -p ~/work && ln -sfn ~/repo ${repoDir(primary.name)} && git config --global user.name "Robin" && git config --global user.email "robin@users.noreply.github.com"`,
+          `mkdir -p ~/work && ln -sfn ~/repo ${repoDir(primary.name)} && git config --global user.name ${shq(bot.name)} && git config --global user.email ${shq(bot.email)}`,
           30,
         );
         if (r.exitCode !== 0) throw new Error(`workspace setup failed: ${r.stderr.slice(-1000)}`);

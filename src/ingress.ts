@@ -3,7 +3,7 @@ import { createChatSdkState } from "agents/chat-sdk";
 import { Chat, Card, CardText, Actions, Button, type Message, type Thread } from "chat";
 import { createSlackAdapter, type SlackAdapter } from "@chat-adapter/slack";
 import { createLinearAdapter, type LinearAdapter } from "@chat-adapter/linear";
-import type { PeerEvent, Source } from "./events";
+import { slackAlertText, type PeerEvent, type Source } from "./events";
 import { alertChannels } from "./settings";
 
 const SLACK_SCOPES = [
@@ -89,10 +89,8 @@ export class Ingress extends Agent<Env> {
     if (source === "slack") {
       tenantId = raw.team ?? raw.team_id ?? "";
       channelId = raw.channel;
-      // Alert bots often leave `text` empty and put the content in attachments.
-      if (!text.trim() && raw.attachments) {
-        text = raw.attachments.map((a: any) => [a.title, a.fallback ?? a.text].filter(Boolean).join("\n")).join("\n\n");
-      }
+      // Alert bots (Sentry, Datadog) put the details in attachments and blocks, with a short fallback text.
+      if (kind === "alert") text = slackAlertText(raw, text);
     } else {
       tenantId = raw.organizationId;
       const linear = this.chat.getAdapter("linear");
@@ -207,3 +205,4 @@ export class Ingress extends Agent<Env> {
     });
   }
 }
+

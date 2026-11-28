@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/cloudflare";
 import { getAgentByName, routeAgentRequest } from "agents";
 import { taskIdFor, type PeerEvent } from "./events";
 import { currentUser, handleAuth, type User } from "./auth";
@@ -56,6 +57,9 @@ async function api(req: Request, env: Env, url: URL, user: User): Promise<Respon
   let m: RegExpMatchArray | null;
 
   if (route("GET", /^\/me$/)) return json(user);
+
+  // Sends a test error to Sentry, so the Sentry → Slack alert → Robin triage path can be tried end to end.
+  if (route("GET", /^\/debug\/sentry-error$/)) sentryTestError(user);
 
   if (route("GET", /^\/tasks$/)) {
     const { results } = await env.DB.prepare("SELECT * FROM tasks ORDER BY updated_at DESC LIMIT 500").all();
@@ -175,7 +179,7 @@ async function api(req: Request, env: Env, url: URL, user: User): Promise<Respon
   throw new HttpError(404, "Not found");
 }
 
-export default {
+const handler = {
   async fetch(req, env): Promise<Response> {
     const url = new URL(req.url);
     const p = url.pathname;
@@ -214,6 +218,7 @@ export default {
       } catch (err) {
         if (err instanceof HttpError) return json({ error: err.message }, err.status);
         console.error("api error", p, err);
+        Sentry.captureException(err);
         return json({ error: err instanceof Error ? err.message : String(err) }, 500);
       }
     }
@@ -248,3 +253,10 @@ export default {
     for (const repo of await listRepos(env)) await startSnapshot(env, repo.name);
   },
 } satisfies ExportedHandler<Env, PeerEvent>;
+
+// Without SENTRY_DSN, Sentry stays off.
+export default Sentry.withSentry((env: Env) => (env.SENTRY_DSN ? { dsn: env.SENTRY_DSN, environment: env.PUBLIC_URL.includes("localhost") ? "development" : "production" } : undefined), handler);
+
+function sentryTestError(user: User): never {
+  throw new Error(`Sentry test error from Robin: GET /api/debug/sentry-error, requested by ${user.name}`);
+}
