@@ -6,7 +6,7 @@ import { shq } from "./boat";
 import { sandboxFor } from "./sandbox";
 import { sessionsChanged } from "./sessions";
 import type { Button } from "./ingress";
-import { orchestrate, type VmMode } from "./orchestrator";
+import { orchestrate, orchestratorConfig, type VmMode } from "./orchestrator";
 import { cardMarkdown, findingsCard, prCard, shorten, type CardSpec, type FindingsCard, type PrCard } from "./cards";
 import type Anthropic from "@anthropic-ai/sdk";
 
@@ -155,7 +155,7 @@ export class TaskAgent extends Agent<Env, TaskState> {
     await this.env.DB.prepare("INSERT OR IGNORE INTO threads (thread_id, task_id) VALUES (?, ?)").bind(ev.threadId, this.name).run();
     if (unknown.length) await this.say(cannotAccess(unknown));
     // Alerts always need the VM; mentions go to the orchestrator first.
-    if (ev.kind === "alert" || !this.env.ANTHROPIC_API_KEY) return this.start();
+    if (ev.kind === "alert" || !(await orchestratorConfig(this.env))) return this.start();
     await this.save({ status: "idle" });
     await this.converse({ intent: "chat", text: ev.text, author: ev.author }, true);
   }
@@ -173,7 +173,8 @@ export class TaskAgent extends Agent<Env, TaskState> {
 
   private async converseNow(m: Message, logged: boolean) {
     const s = this.state!;
-    if (s.demo || !this.env.ANTHROPIC_API_KEY) return this.message(m);
+    const config = s.demo ? null : await orchestratorConfig(this.env);
+    if (!config) return this.message(m);
     if (!logged) this.logUser(m);
     const mentioned = repoMentions(m.text).filter((n) => !reposOf(s).some((r) => r.toLowerCase() === n));
     if (mentioned.length) await this.addRepos(mentioned);
@@ -199,7 +200,7 @@ export class TaskAgent extends Agent<Env, TaskState> {
     const history = rows.map((r) => JSON.parse(r.msg) as Anthropic.Beta.BetaMessageParam);
     const before = history.length;
     try {
-      const { reply } = await orchestrate(this.env, { repos: all, runInVm: (mode, brief, repos) => this.runInVm(mode, brief, repos, m.author) }, history, turn);
+      const { reply } = await orchestrate(this.env, config, { repos: all, runInVm: (mode, brief, repos) => this.runInVm(mode, brief, repos, m.author) }, history, turn);
       // Saved only after a full turn: a half turn (a tool call without its result) breaks the next request.
       for (const msg of history.slice(before)) this.sql`INSERT INTO orch (msg) VALUES (${JSON.stringify(msg)})`;
       if (reply) await this.say(reply);

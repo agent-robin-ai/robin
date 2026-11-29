@@ -1,11 +1,45 @@
 // The always-on front desk of each session: answers in the Worker and starts a VM only for deep work.
 import Anthropic from "@anthropic-ai/sdk";
 import { ghRead } from "./github";
+import { getSecret, getSetting, setSetting } from "./settings";
 
 type Msg = Anthropic.Beta.BetaMessageParam;
 export type VmMode = "investigate" | "fix" | "answer";
 
-export const ORCHESTRATOR_MODEL = "claude-sonnet-5-5";
+export const ORCHESTRATOR_MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5"] as const;
+export type OrchestratorModel = (typeof ORCHESTRATOR_MODELS)[number];
+export type OrchestratorConfig = { key: string; model: OrchestratorModel };
+
+// Cached for a minute: every message needs it, and each D1 read is a subrequest.
+let cached: { until: number; config: Promise<OrchestratorConfig | null> } | null = null;
+
+// The key saved in Settings wins over the ANTHROPIC_API_KEY secret. No key: Robin sends every message to the VM.
+export function orchestratorConfig(env: Env): Promise<OrchestratorConfig | null> {
+  if (cached && cached.until > Date.now()) return cached.config;
+  const config = (async () => {
+    const key = (await getSecret(env, "anthropic_api_key").catch(() => null)) || env.ANTHROPIC_API_KEY;
+    if (!key) return null;
+    const model = (await getSetting(env, "orchestrator_model")) as OrchestratorModel | null;
+    return { key, model: model && ORCHESTRATOR_MODELS.includes(model) ? model : "claude-sonnet-5-5" };
+  })();
+  cached = { until: Date.now() + 60_000, config };
+  return config;
+}
+
+export const forgetOrchestratorConfig = () => (cached = null);
+
+// Checked before saving, so a wrong key fails in Settings and not on the next message.
+export async function checkAnthropicKey(key: string): Promise<string | null> {
+  try {
+    await new Anthropic({ apiKey: key, maxRetries: 0 }).models.list({ limit: 1 });
+    return null;
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError) return "The Claude API rejected this key. Check that you copied all of it.";
+    if (err instanceof Anthropic.PermissionDeniedError) return "This key has no access to the Claude API models.";
+    if (err instanceof Anthropic.APIError) return `The Claude API answered ${err.status}: ${err.message}`;
+    return `Could not reach the Claude API: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
 const MAX_STEPS = 12;
 const MAX_FILE_LINES = 400;
 
@@ -115,22 +149,23 @@ async function runTool(env: Env, host: Host, name: string, input: any): Promise<
 }
 
 // Runs one turn. Appends to `history` in place (full content blocks, so thinking stays valid) and returns the reply to post.
-export async function orchestrate(env: Env, host: Host, history: Msg[], userText: string): Promise<{ reply: string; handedOff: boolean }> {
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+export async function orchestrate(env: Env, config: OrchestratorConfig, host: Host, history: Msg[], userText: string): Promise<{ reply: string; handedOff: boolean }> {
+  const client = new Anthropic({ apiKey: config.key });
+  // Settings shows when the orchestrator last answered.
+  await setSetting(env, "orchestrator_last_used", new Date().toISOString()).catch(() => {});
   history.push({ role: "user", content: userText });
   let handedOff = false;
   for (let step = 0; step < MAX_STEPS; step++) {
     const res = await client.beta.messages.create({
-      model: ORCHESTRATOR_MODEL,
+      model: config.model,
       max_tokens: 16000,
       system: SYSTEM,
       tools: tools(host.repos),
       messages: history,
       cache_control: { type: "ephemeral" },
       output_config: { effort: "medium" },
-      // A safety decline re-runs on a fallback model inside the same call.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      // On Sonnet, a safety decline re-runs on a fallback model inside the same call; Haiku has no server-side fallback.
+      ...(config.model === "claude-sonnet-5-5" ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
     });
     history.push({ role: "assistant", content: res.content });
     if (res.stop_reason === "pause_turn") continue;

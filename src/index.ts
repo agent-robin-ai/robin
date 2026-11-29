@@ -7,6 +7,7 @@ import { getInstallation, installationRepos } from "./github";
 import { describeError, sendAlert } from "./alerts";
 import { digestWindow, quote, repoBadge } from "./demo-bugs";
 import { handleVmHook } from "./vmhook";
+import { ORCHESTRATOR_MODELS, checkAnthropicKey, forgetOrchestratorConfig } from "./orchestrator";
 import { HttpError } from "./http-error";
 
 export { Ingress } from "./ingress";
@@ -39,6 +40,11 @@ async function setupState(env: Env) {
     publicUrl: env.PUBLIC_URL,
     webhookUrls: { slack: `${env.PUBLIC_URL}/webhooks/slack`, linear: `${env.PUBLIC_URL}/webhooks/linear` },
     onboardedAt: await s("onboarded_at"),
+    orchestrator: {
+      model: (await s("orchestrator_model")) ?? "claude-sonnet-5-5",
+      envKey: !!env.ANTHROPIC_API_KEY,
+      lastUsed: await s("orchestrator_last_used"),
+    },
   };
   return {
     ...state,
@@ -114,7 +120,19 @@ async function api(req: Request, env: Env, url: URL, user: User): Promise<Respon
 
   if (route("POST", /^\/setup\/secret$/)) {
     if (!SECRET_KEYS.includes(body.key) || typeof body.value !== "string" || !body.value.trim()) throw new HttpError(400, "Enter a value.");
+    if (body.key === "anthropic_api_key") {
+      const problem = await checkAnthropicKey(body.value.trim());
+      if (problem) throw new HttpError(400, problem);
+    }
     await setSecret(env, body.key as SecretKey, body.value.trim());
+    if (body.key === "anthropic_api_key") forgetOrchestratorConfig();
+    return json({ ok: true });
+  }
+
+  if (route("POST", /^\/setup\/orchestrator$/)) {
+    if (!ORCHESTRATOR_MODELS.includes(body.model)) throw new HttpError(400, "Pick Sonnet 5.5 or Haiku 5.5.");
+    await setSetting(env, "orchestrator_model", body.model);
+    forgetOrchestratorConfig();
     return json({ ok: true });
   }
 

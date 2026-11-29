@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Check, ChevronDown, ChevronsUpDown, Copy, FolderGit2, Hash, KeyRound, Loader2, Lock, RefreshCw, Split, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronsUpDown, Copy, FolderGit2, Hash, KeyRound, Loader2, Lock, RefreshCw, Sparkles, Split, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -40,6 +40,14 @@ function items(s: SetupState, reload: () => void): Item[] {
       key: "agent", icon: <KeyRound className="size-3.5" />, title: "Claude Code", done: s.secrets.claude_token,
       summary: s.secrets.claude_token ? "Token saved" : "Add the token that Robin runs Claude Code with",
       body: <CredentialsSetup setup={s} reload={reload} />,
+    },
+    {
+      key: "orchestrator", icon: <Sparkles className="size-3.5" />, title: "Orchestrator", optional: true,
+      done: s.secrets.anthropic_api_key || s.orchestrator.envKey,
+      summary: s.secrets.anthropic_api_key || s.orchestrator.envKey
+        ? `${MODELS[s.orchestrator.model] ?? s.orchestrator.model}${s.secrets.anthropic_api_key ? "" : " · key from the Worker secret"}${s.orchestrator.lastUsed ? ` · last answered ${age(s.orchestrator.lastUsed)} ago` : ""}`
+        : "Answer greetings and code questions without starting a VM",
+      body: <OrchestratorSetup setup={s} reload={reload} />,
     },
     {
       key: "sandbox", icon: <SandboxIcon provider={s.sandbox.provider} className="size-3.5" />, title: "Sandbox",
@@ -186,6 +194,35 @@ export function CredentialsSetup({ setup, reload }: Props) {
         k="claude_token" label="Claude Code token" set={setup.secrets.claude_token} reload={reload}
         help={<>On a machine signed in to the team seat that Robin uses, run <Code>claude setup-token</Code>. Robin encrypts the token and never shows it again.</>}
       />
+    </div>
+  );
+}
+
+const MODELS: Record<string, string> = { "claude-sonnet-5-5": "Sonnet 5.5", "claude-haiku-5-5": "Haiku 5.5" };
+
+export function OrchestratorSetup({ setup, reload }: Props) {
+  const pick = (model: string) => model !== setup.orchestrator.model && run(api("/setup/orchestrator", { body: { model } }), `Orchestrator: ${MODELS[model]}`, reload);
+  return (
+    <div className="space-y-4">
+      <Note>
+        The orchestrator reads every message first. It answers greetings and questions about the code itself (it reads code through the GitHub App), and starts a VM only for investigations, fixes, and builds. It uses the Claude API, billed per token, separately from the Claude Code seat. Without a key, every message goes to a VM.
+      </Note>
+      <SecretField
+        k="anthropic_api_key" label="Claude API key" set={setup.secrets.anthropic_api_key} reload={reload}
+        help={<>Create one in the <a className="underline underline-offset-2" href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">Claude Console</a> → <b>API keys</b>. Robin checks the key before it saves it.{setup.orchestrator.envKey && !setup.secrets.anthropic_api_key ? " The ANTHROPIC_API_KEY Worker secret is in use until you save a key here." : ""}</>}
+      />
+      <div className="space-y-1.5">
+        <p className="text-[13px] font-medium">Model</p>
+        <div role="radiogroup" aria-label="Orchestrator model" className="grid grid-cols-2 gap-2">
+          {Object.entries(MODELS).map(([id, name]) => (
+            <button key={id} role="radio" aria-checked={setup.orchestrator.model === id} onClick={() => pick(id)}
+              className={cn("rounded-lg border p-2.5 text-left transition-colors hover:bg-muted/50", setup.orchestrator.model === id && "border-ring ring-3 ring-ring/20")}>
+              <span className="block text-[13px] font-medium">{name}</span>
+              <span className="block text-[12px] text-muted-foreground">{id === "claude-sonnet-5-5" ? "Better answers and briefs. The default." : "Faster and cheaper for simple questions."}</span>
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

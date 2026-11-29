@@ -1,6 +1,6 @@
 // Onboarding settings in D1. Tokens are encrypted with ENCRYPTION_KEY (32 bytes, base64).
 
-export const SECRET_KEYS = ["claude_token", "boat_api_key", "daytona_api_key"] as const;
+export const SECRET_KEYS = ["claude_token", "boat_api_key", "daytona_api_key", "anthropic_api_key"] as const;
 export type SecretKey = (typeof SECRET_KEYS)[number];
 
 export type Repo = {
