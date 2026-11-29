@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { quote } from "./demo-bugs.ts";
+import { digestWindow, quote } from "./demo-bugs.ts";
 import { HttpError } from "./http-error.ts";
 
 test("quote looks up plans case-insensitively", () => {
@@ -11,5 +11,12 @@ test("quote looks up plans case-insensitively", () => {
 test("quote rejects unknown plans and bad seat counts with a 400", () => {
   for (const [plan, seats] of [["Gold", 5], ["Team", NaN], ["Team", 0]] as const) {
     assert.throws(() => quote(plan, seats), (err) => err instanceof HttpError && err.status === 400);
+  }
+});
+
+test("digestWindow returns the window and rejects bad since or days with a 400", () => {
+  assert.deepEqual(digestWindow("2026-11-21", 7), { from: "2026-11-21T00:00:00.000Z", to: "2026-11-28T00:00:00.000Z" });
+  for (const [since, days] of [["", 7], ["not-a-date", 7], ["2026-11-21", NaN], ["2026-11-21", 0], ["2026-11-21", 366]] as const) {
+    assert.throws(() => digestWindow(since, days), (err) => err instanceof HttpError && err.status === 400);
   }
 });
