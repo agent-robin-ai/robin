@@ -7,6 +7,7 @@ import { sandboxFor } from "./sandbox";
 import { sessionsChanged } from "./sessions";
 import type { Button } from "./ingress";
 import { orchestrate, type VmMode } from "./orchestrator";
+import { cardMarkdown, findingsCard, prCard, shorten, type CardSpec, type FindingsCard, type PrCard } from "./cards";
 import type Anthropic from "@anthropic-ai/sdk";
 
 export type Status =
@@ -46,6 +47,7 @@ export type TaskState = {
   prs?: Record<string, string>; // PR URL per repo
   prTitles?: Record<string, string>; // PR title per repo
   orchSeen?: number; // last log row the orchestrator has seen
+  card?: { id: string; spec: CardSpec }; // the findings card in the thread, edited after a decision
 };
 
 export type LogRow = { id: number; at: string; stage: string; event: any };
@@ -117,9 +119,11 @@ export class TaskAgent extends Agent<Env, TaskState> {
     this.logUser({ intent: decision, text, author });
     if (decision === "self") {
       await this.save({ status: "declined" });
+      await this.closeCard(`👍 ${author} is taking this one`);
       return this.say(`👍 ${author} is taking this one. Mention me if you want a hand.`);
     }
     if (["fixing", "working", "triaging"].includes(s.status)) return this.say("I'm already working on this. I'll post the result here.");
+    await this.closeCard(`🛠️ Fix requested by ${author}`);
     await this.say(`🛠️ On it. ${author} asked for a fix; I'll post the pull request here when it's ready.`);
     await this.message({ intent: "fix", text, author }, true);
   }
@@ -297,15 +301,55 @@ export class TaskAgent extends Agent<Env, TaskState> {
   }
 
   // Every thread reply is also logged, so the console shows the conversation. Console sessions have no thread.
-  async say(markdown: string, buttons?: Button[], threadId = this.state!.threadId) {
+  // The log keeps the full text; Slack and Linear get the card, or a shortened text with a link to the rest.
+  async say(markdown: string, buttons?: Button[], threadId = this.state!.threadId, card?: CardSpec): Promise<string | null> {
     this.ingest("peer", [JSON.stringify({ type: "peer_say", text: markdown, buttons: buttons?.map((b) => b.id) })]);
-    if (this.state!.source === "console" || this.state!.demo) return;
+    if (this.state!.source === "console" || this.state!.demo) return null;
+    const linear = this.state!.source === "linear";
     // The reply is already in the log; a Slack or Linear failure must not stop the session.
     try {
       const ingress = await getAgentByName(this.env.Ingress, "main");
-      await ingress.say(threadId, this.state!.tenantId, markdown, buttons);
+      if (card) return await ingress.say(threadId, this.state!.tenantId, linear ? cardMarkdown(card) : "", undefined, linear ? undefined : card);
+      return await ingress.say(threadId, this.state!.tenantId, shorten(markdown, 1500, this.link), buttons);
     } catch (err) {
       console.error("thread post failed", this.name, err);
+      return null;
+    }
+  }
+
+  // Findings: the full report in the log and the Investigation tab; a short card in the thread.
+  async postFindings(text: string, card: FindingsCard | null, fixable: boolean) {
+    const buttons: Button[] | undefined = fixable && this.state!.source !== "linear"
+      ? [{ id: "peer_fix", label: "Fix it", value: this.name }, { id: "peer_self", label: "I'll take it", value: this.name }]
+      : undefined;
+    const spec = card ? findingsCard({ ...card, fixable }, this.link, buttons) : null;
+    if (!spec) {
+      await this.say(text || "Triage produced no findings.");
+      if (fixable) await this.askFix();
+      return;
+    }
+    // The console's own buttons come from the log row, so the full text is logged with them.
+    const id = await this.say(text, fixable ? buttons : undefined, this.state!.threadId, spec);
+    if (fixable && this.state!.source === "linear") await this.askFix();
+    if (id) await this.save({ card: { id, spec } });
+  }
+
+  // A short PR summary in the thread; the full description is in the PR and the log.
+  async postPr(text: string, card: PrCard | null, prs: { repo: string; url: string }[]) {
+    const full = `${text}\n\n${prs.length > 1 ? "Pull requests" : "Pull request"}:\n${prs.map((p) => `- ${p.repo}: ${p.url}`).join("\n")}`;
+    await this.say(full, undefined, this.state!.threadId, prCard(card, prs, text.split("\n")[0] ?? "", this.link));
+  }
+
+  // After a decision, the card keeps its content but its buttons become a line saying who decided.
+  private async closeCard(note: string) {
+    const c = this.state?.card;
+    if (!c || this.state!.source !== "slack") return;
+    try {
+      const ingress = await getAgentByName(this.env.Ingress, "main");
+      await ingress.edit(this.state!.threadId, this.state!.tenantId, c.id, { card: { ...c.spec, buttons: undefined, note: [c.spec.note, note].filter(Boolean).join(" · ") } });
+      await this.save({ card: undefined });
+    } catch (err) {
+      console.error("card edit failed", this.name, err);
     }
   }
 

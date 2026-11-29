@@ -3,6 +3,7 @@ import { AgentWorkflow, type AgentWorkflowEvent, type AgentWorkflowStep } from "
 import { shq } from "./boat";
 import { sandboxFor, type Sandbox } from "./sandbox";
 import { RUN_SH, doneEvent, hookToken, hookUrl, type HookTarget } from "./vmhook";
+import { splitCard, type FindingsCard, type PrCard } from "./cards";
 import { splitCompleteLines } from "./events";
 import { getSecret, listRepos, repoDir } from "./settings";
 import { botIdentity, linkPrs, openPr, repoToken } from "./github";
@@ -227,14 +228,15 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
 
       const fix = async (label: string) => {
         await step.do(`${label}:begin`, () => agent.setStatus("fixing"));
-        const out = await claude("fix", label, stagePrompt("fix", { ...o(), triaged: hasSession }));
+        // The card block is for the thread only; the PR gets the report above it.
+        const { text: out, card } = splitCard<PrCard>(await claude("fix", label, stagePrompt("fix", { ...o(), triaged: hasSession })));
         const pushed = await publish(label, out, true);
         if (!pushed.length) {
           await step.do(`${label}:none`, () => agent.say(`${out || "The fix run ended with no summary."}\n\nI made no commits, so there is nothing to open a PR for.`));
           resting = Object.keys(prs).length ? "pr_open" : "idle";
           return;
         }
-        await step.do(`${label}:post`, () => agent.say(`${out}\n\n${pushed.length > 1 ? "Pull requests" : "Pull request"}:\n${prList(pushed)}`));
+        await step.do(`${label}:post`, () => agent.postPr(out, card, pushed.map((n) => ({ repo: n, url: prs[n] }))));
         resting = "pr_open";
       };
 
@@ -251,13 +253,13 @@ export class TaskWorkflow extends AgentWorkflow<TaskAgent, TaskParams> {
       const triage = async (label: string, report: string) => {
         // The first turn's status was set when the session started; a follow-up sets it here.
         if (label !== "triage") await step.do(`${label}:begin`, () => agent.setStatus("triaging"));
-        const raw = await claude("triage", label, stagePrompt("triage", { ...o(), report }));
-        const fixable = /^\s*FIX:\s*yes\s*$/im.test(raw);
+        const { text: raw, card } = splitCard<FindingsCard>(await claude("triage", label, stagePrompt("triage", { ...o(), report })));
+        // The card says if a fix would help; older runs used a FIX: yes line.
+        const fixable = card?.fixable ?? /^\s*FIX:\s*yes\s*$/im.test(raw);
         const findings = raw.replace(/^\s*FIX:\s*(yes|no)\s*$/gim, "").trim();
         resting = fixable ? "awaiting_decision" : Object.keys(prs).length ? "pr_open" : "idle";
         await step.do(`${label}:post`, async () => {
-          await agent.say(findings || "Triage produced no findings.");
-          if (fixable) await agent.askFix();
+          await agent.postFindings(findings, card, fixable);
           await agent.setStatus(resting, { findings });
         });
       };

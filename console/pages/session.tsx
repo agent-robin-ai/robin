@@ -37,7 +37,11 @@ export function SessionPage({ id }: { id: string }) {
   const [rows, setRows] = useState<Row[]>([]);
   // "loading" until the first getLog answers; an error message if it fails.
   const [log, setLog] = useState<LogStatus>("loading");
-  const [tab, setTab] = useState<Tab>("conversation");
+  // Card links in Slack open a tab directly: ?tab=investigation or ?tab=changes.
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = new URLSearchParams(location.search).get("tab");
+    return t === "investigation" || t === "changes" ? t : "conversation";
+  });
   const { deleteSession, reloadSessions } = useShell();
   const agent = useAgent<TaskState>({
     agent: "task-agent",

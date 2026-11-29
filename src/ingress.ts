@@ -1,6 +1,7 @@
 import { Agent } from "agents";
 import { createChatSdkState } from "agents/chat-sdk";
-import { Chat, Card, CardText, Actions, Button, type Message, type Thread } from "chat";
+import { Chat, Card, CardText, Actions, Button, LinkButton, type Message, type Thread } from "chat";
+import type { CardSpec } from "./cards";
 import { createSlackAdapter, type SlackAdapter } from "@chat-adapter/slack";
 import { createLinearAdapter, type LinearAdapter } from "@chat-adapter/linear";
 import { slackAlertText, type PeerEvent, type Source } from "./events";
@@ -143,26 +144,35 @@ export class Ingress extends Agent<Env> {
     return new Response("Not found", { status: 404 });
   }
 
-  // Called by TaskAgent over RPC: posting outside a webhook needs the tenant's installation token.
-  async say(threadId: string, tenantId: string, markdown: string, buttons?: Button[]) {
+  // Posting outside a webhook needs the tenant's installation token.
+  private async asTenant<T>(threadId: string, tenantId: string, fn: () => Promise<T>): Promise<T> {
     await this.chat.initialize();
-    const post = async () => {
-      const thread = this.chat.thread(threadId);
-      if (markdown) await thread.post({ markdown });
-      if (buttons?.length) {
-        await thread.post(Card({
-          children: [CardText("Shall I fix this?"), Actions(buttons.map((b) => Button({ ...b, style: b.id === "peer_fix" ? "primary" : undefined })))],
-        }));
-      }
-    };
     if (threadId.startsWith("slack:")) {
       const slack = this.chat.getAdapter("slack");
       const inst = await slack.getInstallation(tenantId);
       if (!inst) throw new Error(`No Slack installation for team ${tenantId}`);
-      await slack.withBotToken(inst.botToken, post);
-    } else {
-      await this.chat.getAdapter("linear").withInstallation(tenantId, post);
+      return slack.withBotToken(inst.botToken, fn);
     }
+    return this.chat.getAdapter("linear").withInstallation(tenantId, fn);
+  }
+
+  // Called by TaskAgent over RPC. Returns the id of the posted message, so a card can be edited later.
+  async say(threadId: string, tenantId: string, markdown: string, buttons?: Button[], card?: CardSpec): Promise<string | null> {
+    return this.asTenant(threadId, tenantId, async () => {
+      const thread = this.chat.thread(threadId);
+      let id: string | null = null;
+      if (markdown) id = (await thread.post({ markdown })).id;
+      if (card) id = (await thread.post(renderCard(card))).id;
+      else if (buttons?.length) id = (await thread.post(renderCard({ title: "Shall I fix this?", buttons }))).id;
+      return id;
+    });
+  }
+
+  async edit(threadId: string, tenantId: string, messageId: string, content: { markdown?: string; card?: CardSpec }) {
+    await this.asTenant(threadId, tenantId, async () => {
+      const adapter = this.chat.getAdapter(threadId.startsWith("slack:") ? "slack" : "linear");
+      await adapter.editMessage(threadId, messageId, content.card ? renderCard(content.card) : { markdown: content.markdown ?? "" });
+    });
   }
 
   async typing(threadId: string, tenantId: string, status: string) {
@@ -206,3 +216,17 @@ export class Ingress extends Agent<Env> {
   }
 }
 
+function renderCard(c: CardSpec) {
+  const actions = [
+    ...(c.buttons ?? []).map((b) => Button({ ...b, style: b.id === "peer_fix" ? "primary" : undefined })),
+    ...(c.links ?? []).map((l) => LinkButton({ url: l.url, label: l.label })),
+  ];
+  return Card({
+    title: c.title,
+    children: [
+      ...(c.lines ?? []).map((l) => CardText(l)),
+      ...(c.note ? [CardText(c.note, { style: "muted" })] : []),
+      ...(actions.length ? [Actions(actions)] : []),
+    ],
+  });
+}

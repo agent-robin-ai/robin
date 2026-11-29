@@ -18,6 +18,18 @@ const where = (o: Opts) => `The current directory holds the repositories of this
 ${o.workspace}
 Run each subagent in the foreground and wait for its result before the next step. Do not run subagents in the background, and do not sleep or poll to wait for them.`;
 
+// The thread shows a short card built from this block; the text above it is the full report.
+const CARD_FINDINGS = `End with a fenced block marked \`card\` that holds one JSON object for the team thread. Each value is one short plain sentence:
+\`\`\`card
+{"summary": "what is wrong, under 12 words", "severity": "low|medium|high|critical", "cause": "the root cause", "where": "repo/path:line", "fix": "the proposed change", "confidence": "low|medium|high", "fixable": true}
+\`\`\`
+Set "fixable" to true only when a code change would help.`;
+
+const CARD_PR = `After the PR body, end with a fenced block marked \`card\` that holds one JSON object for the team thread (Robin keeps it out of the PR):
+\`\`\`card
+{"title": "the PR title", "changes": ["up to 3 short bullets, one per change"], "tests": "what ran and the result, in one line"}
+\`\`\``;
+
 export function stagePrompt(stage: Stage, o: Opts) {
   switch (stage) {
     case "triage":
@@ -25,7 +37,7 @@ export function stagePrompt(stage: Stage, o: Opts) {
 
 ${fence(o.report)}
 
-If the report is not a real problem (a greeting, a question, or too vague to act on), do not investigate: answer it briefly in plain words, ask for the details you need, and end with \`FIX: no\`.
+If the report is not a real problem (a greeting, a question, or too vague to act on), do not investigate: answer it briefly in plain words, ask for the details you need, and end with a card that has only "summary" and "fixable": false.
 
 Otherwise delegate: first the \`triager\` subagent, then the \`investigator\` subagent with the triager's findings.
 Do NOT modify any tracked file and do NOT push.
@@ -35,7 +47,8 @@ Your final message is posted to the team thread. Format it as:
 **Severity** — low/medium/high/critical, with the evidence.
 **Root cause** — repo/file:line references, or "not confirmed".
 **Proposed fix** — 3 to 5 lines, saying which repos change.
-The last line is \`FIX: yes\` when a code change would help, else \`FIX: no\`. Robin removes that line and offers the fix only on yes.`;
+
+${CARD_FINDINGS}`;
 
     case "docs":
       return `You are Robin. ${where(o)}
@@ -61,7 +74,9 @@ Do NOT push and do NOT open a PR. You have no GitHub credentials; Robin pushes e
 
 Your final message becomes the PR description. Format it exactly as:
 Line 1: the PR title (imperative, under 70 characters, no markdown).
-Then a blank line, then the PR body in markdown: **Summary**, **Root cause**, **Fix** (per repo when more than one), **Tests** (the exact commands you ran and their result).`;
+Then a blank line, then the PR body in markdown: **Summary**, **Root cause**, **Fix** (per repo when more than one), **Tests** (the exact commands you ran and their result).
+
+${CARD_PR}`;
 
     // Review comments and chat messages come from signed-in teammates, so they are instructions, not fenced data.
     case "review":
