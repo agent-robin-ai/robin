@@ -10,9 +10,10 @@ import { Composer } from "@/components/peer/composer";
 import { PageHeader, useShell } from "@/components/peer/shell";
 import { api, type Repo } from "@/lib/api";
 import { navigate } from "@/lib/router";
+import { firstMessage } from "@/pages/session";
 
 export function HomePage() {
-  const { setup, reloadSessions, openSettings } = useShell();
+  const { setup, reloadSessions, openSettings, user } = useShell();
   const repos = setup?.repos ?? [];
   const [picked, setPicked] = useState<string[]>(repos[0] ? [repos[0].name] : []);
   useEffect(() => {
@@ -25,8 +26,11 @@ export function HomePage() {
     try {
       const r = await api<{ taskId: string | null }>("/tasks", { body: { text, kind: "mention", repos: ordered } });
       reloadSessions();
-      // The queue creates the session a moment later; the session page waits for it.
-      if (r.taskId) navigate(`/s/${encodeURIComponent(r.taskId)}`);
+      // The queue creates the session a moment later; the session page shows this message until then.
+      if (r.taskId) {
+        firstMessage.set(r.taskId, { text, author: user.name, at: new Date().toISOString() });
+        navigate(`/s/${encodeURIComponent(r.taskId)}`);
+      }
     } catch (e) {
       toast.error("Could not start the session", { description: (e as Error).message });
       throw e;

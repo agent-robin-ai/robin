@@ -32,19 +32,27 @@ type Agent = ReturnType<typeof useAgent<TaskState>>;
 type Tab = "conversation" | "investigation" | "changes";
 type LogStatus = "loading" | "ready" | { error: string };
 
+// The last state and log of each visited session, so a revisit renders at once and then updates live.
+const seen = new Map<string, { state?: TaskState; rows: Row[] }>();
+// The first message of a session started from the home page, shown before the session exists.
+export const firstMessage = new Map<string, { text: string; author: string; at: string }>();
+
 export function SessionPage({ id }: { id: string }) {
-  const [state, setState] = useState<TaskState>();
-  const [rows, setRows] = useState<Row[]>([]);
+  const [state, setState] = useState<TaskState | undefined>(() => seen.get(id)?.state);
+  const [rows, setRows] = useState<Row[]>(() => seen.get(id)?.rows ?? []);
+  useEffect(() => {
+    seen.set(id, { state, rows });
+  }, [id, state, rows]);
   // Robin's reply while it is being written; the final reply arrives as a log row.
   const [draft, setDraft] = useState<{ text: string; status: string } | null>(null);
-  // "loading" until the first getLog answers; an error message if it fails.
-  const [log, setLog] = useState<LogStatus>("loading");
+  // "loading" until the first getLog answers (a cached log counts as ready); an error message if it fails.
+  const [log, setLog] = useState<LogStatus>(() => (seen.get(id)?.rows.length ? "ready" : "loading"));
   // Card links in Slack open a tab directly: ?tab=investigation or ?tab=changes.
   const [tab, setTab] = useState<Tab>(() => {
     const t = new URLSearchParams(location.search).get("tab");
     return t === "investigation" || t === "changes" ? t : "conversation";
   });
-  const { deleteSession, reloadSessions } = useShell();
+  const { deleteSession, reloadSessions, sessions, user } = useShell();
   const agent = useAgent<TaskState>({
     agent: "task-agent",
     name: id,
@@ -64,7 +72,7 @@ export function SessionPage({ id }: { id: string }) {
     },
   });
   const loadLog = () => {
-    setLog("loading");
+    if (!seen.get(id)?.rows.length) setLog("loading");
     agent.ready
       .then(() => agent.call<Row[]>("getLog", [0]))
       .then((r) => { setRows(r); setLog("ready"); })
@@ -86,10 +94,26 @@ export function SessionPage({ id }: { id: string }) {
   }, [state?.title]);
 
   if (!state?.id) {
+    // Real content while the live state connects: the sidebar row's title and status, and the first message
+    // of a session that was just started here.
+    const row = sessions?.find((x) => x.id === id);
+    const first = firstMessage.get(id);
     return (
       <div className="flex min-h-full flex-col">
-        <PageHeader><span className="text-sm text-muted-foreground">Starting session…</span></PageHeader>
-        <div className="mx-auto w-full max-w-3xl space-y-3 p-6"><Skeleton className="h-16" /><Skeleton className="h-24" /></div>
+        <PageHeader>
+          <h1 className="min-w-0 truncate text-[14px] font-medium">{row?.title ?? first?.text ?? "Session"}</h1>
+          {row && <StatusPill status={row.status} />}
+        </PageHeader>
+        <div className="mx-auto w-full max-w-3xl space-y-1 px-5 pt-6">
+          {first && (
+            <Msg avatar={<Avatar className="size-7"><AvatarFallback className="text-[10px]">{initials(first.author || user.name)}</AvatarFallback></Avatar>} who={first.author || user.name} at={first.at}>
+              <Markdown>{first.text}</Markdown>
+            </Msg>
+          )}
+          <Msg avatar={<RobinIcon className="size-7" />} who="Robin" at={first?.at ?? new Date().toISOString()} boxed>
+            <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> {first ? "Starting the session…" : "Loading…"}</p>
+          </Msg>
+        </div>
       </div>
     );
   }
