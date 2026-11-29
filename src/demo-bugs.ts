@@ -23,6 +23,8 @@ export function quote(plan: string, seats: number) {
 // GET /api/demo/digest?since=2026-11-21&days=7
 export function digestWindow(since: string, days: number) {
   const start = new Date(since);
+  if (Number.isNaN(start.getTime())) throw new HttpError(400, "since must be a date, e.g. 2026-11-21.");
+  if (!Number.isFinite(days) || days < 0 || days > 366) throw new HttpError(400, "days must be a number between 0 and 366.");
   const end = new Date(start.getTime() + days * 86_400_000);
   return { from: start.toISOString(), to: end.toISOString() };
 }
