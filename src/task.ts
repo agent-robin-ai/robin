@@ -106,8 +106,22 @@ export class TaskAgent extends Agent<Env, TaskState> {
 
     // Buttons and "fix" / "I'll fix it" replies decide; anything else goes to the orchestrator.
     const decision = ev.actionId === "peer_fix" ? "fix" : ev.actionId === "peer_self" ? "self" : s.status === "awaiting_decision" ? parseDecision(ev.text) : null;
-    if (decision) return this.message({ intent: decision, text: ev.text, author: ev.author });
+    if (decision) return this.decideNow(decision, ev.author, ev.text);
     await this.converse({ intent: "chat", text: ev.text, author: ev.author });
+  }
+
+  // A decision gets an answer at once; the fix itself takes minutes, and "I'll fix it" needs no VM at all.
+  private async decideNow(decision: "fix" | "self", author: string, text = "") {
+    const s = this.state!;
+    if (s.demo) return this.message({ intent: decision, text, author });
+    this.logUser({ intent: decision, text, author });
+    if (decision === "self") {
+      await this.save({ status: "declined" });
+      return this.say(`👍 ${author} is taking this one. Mention me if you want a hand.`);
+    }
+    if (["fixing", "working", "triaging"].includes(s.status)) return this.say("I'm already working on this. I'll post the result here.");
+    await this.say(`🛠️ On it. ${author} asked for a fix; I'll post the pull request here when it's ready.`);
+    await this.message({ intent: "fix", text, author }, true);
   }
 
   private async begin(ev: PeerEvent) {
@@ -237,8 +251,8 @@ export class TaskAgent extends Agent<Env, TaskState> {
   }
 
   // One path for every follow-up: console, thread replies, buttons, and review comments.
-  async message(m: Message) {
-    this.logUser(m);
+  async message(m: Message, logged = false) {
+    if (!logged) this.logUser(m);
     const s = this.state!;
     // "repo=owner/name" in a follow-up adds that repo; the workflow clones it before the next turn.
     const mentioned = repoMentions(m.text).filter((n) => !reposOf(s).some((r) => r.toLowerCase() === n));
@@ -366,7 +380,7 @@ export class TaskAgent extends Agent<Env, TaskState> {
 
   @callable()
   async decide(decision: "fix" | "self") {
-    await this.message({ intent: decision, text: "", author: this.caller() });
+    await this.decideNow(decision, this.caller());
   }
 
   @callable()
