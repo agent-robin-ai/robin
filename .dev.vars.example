@@ -3,6 +3,8 @@ DEV_MODE=true
 # Use the tunnel URL here when you test Slack or Linear webhooks.
 PUBLIC_URL=http://localhost:5173
 ENCRYPTION_KEY=
+# Who can sign up, comma-separated, for example: your-company.com
+ALLOWED_EMAIL_DOMAINS=
 # Optional: the orchestrator (Claude API). Without it, every message goes to a VM.
 ANTHROPIC_API_KEY=
 SLACK_SIGNING_SECRET=

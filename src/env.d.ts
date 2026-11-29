@@ -10,6 +10,7 @@ interface __BaseEnv_Env {
   GITHUB_APP_ID: string;
   GITHUB_APP_PRIVATE_KEY: string;
   SLACK_ALERT_WEBHOOK_URL?: string; // Slack incoming webhook for Robin's own errors
+  ALLOWED_EMAIL_DOMAINS?: string; // who can sign up, comma-separated (a secret, so it stays out of the repo)
   ANTHROPIC_API_KEY?: string; // the orchestrator; without it Robin sends every message to the VM
   DEV_MODE?: string; // "true" only in .dev.vars
 }

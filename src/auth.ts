@@ -45,11 +45,12 @@ export async function verifyPassword(password: string, stored: string) {
 
 // ---------- allowlist ----------
 
-const domains = (env: Env) => (env.ALLOWED_EMAIL_DOMAINS || "supergrow.ai").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
+const domains = (env: Env) => (env.ALLOWED_EMAIL_DOMAINS ?? "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
 
 export function normalizeEmail(env: Env, raw: unknown): string {
   const email = String(raw ?? "").trim().toLowerCase();
   if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email)) throw new AuthError(400, "Enter a valid email address.");
+  if (!domains(env).length) throw new AuthError(503, "Sign-up is closed: set ALLOWED_EMAIL_DOMAINS on the server.");
   if (!domains(env).includes(email.split("@")[1])) throw new AuthError(403, `Use your @${domains(env)[0]} email address.`);
   return email;
 }

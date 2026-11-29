@@ -7,8 +7,7 @@ interface __BaseEnv_Env {
 	EMAIL: SendEmail;
 	EVENTS: Queue;
 	AUTH_LIMIT: RateLimit;
-	ALLOWED_EMAIL_DOMAINS: "supergrow.ai";
-	EMAIL_FROM: "robin@supergrow.ai";
+	EMAIL_FROM: "robin@agentrobin.online";
 	DEV_MODE: string;
 	PUBLIC_URL: string;
 	ENCRYPTION_KEY: string;

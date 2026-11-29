@@ -1,8 +1,8 @@
 // Demo session for local development (POST /api/dev/seed). Fake data only: shows the conversation,
 // the investigation, and a review across two repos without a VM.
 
-const API = "supergrow/supergrow-ai-api";
-const FE = "supergrow/supergrow-ai-fe";
+const API = "acme/api";
+const FE = "acme/web";
 
 export const demoState = {
   title: "Checkout returns 500 for EU customers since 10:00",
@@ -21,10 +21,10 @@ export const demoState = {
   branch: "robin/eu-currency",
   report: "Reported by Sentry via slack (alert):\n\n[prod] TypeError: Cannot read properties of undefined (reading 'currency') in checkout — 412 events, 96 users",
   occurrences: 3,
-  prUrl: "https://github.com/supergrow/supergrow-ai-api/pull/1842",
+  prUrl: "https://github.com/acme/api/pull/1842",
   prs: {
-    [API]: "https://github.com/supergrow/supergrow-ai-api/pull/1842",
-    [FE]: "https://github.com/supergrow/supergrow-ai-fe/pull/977",
+    [API]: "https://github.com/acme/api/pull/1842",
+    [FE]: "https://github.com/acme/web/pull/977",
   },
   prTitles: {
     [API]: "Fix EU checkout currency fallback",
@@ -84,7 +84,7 @@ export const demoRows: { stage: string; event: unknown }[] = [
   { stage: "fix", event: tool("t3a", "Edit", { file_path: "src/billing/currency.ts" }, "t3") },
   { stage: "fix", event: tool("t3b", "Write", { file_path: "src/billing/__tests__/checkout.test.ts" }, "t3") },
   { stage: "fix", event: tool("t3c", "Bash", { command: "git rm src/billing/legacy-vat.ts" }, "t3") },
-  { stage: "fix", event: tool("t3d", "Edit", { file_path: "../supergrow-ai-fe/src/lib/formatMoney.ts" }, "t3") },
+  { stage: "fix", event: tool("t3d", "Edit", { file_path: "../web/src/lib/formatMoney.ts" }, "t3") },
   { stage: "fix", event: tool("t3e", "Bash", { command: "npm test -- checkout" }, "t3") },
   { stage: "fix", event: result("t3e", "✓ 14 passed", "t3") },
   { stage: "fix", event: result("t3", "Committed on robin/eu-currency in both repos.") },

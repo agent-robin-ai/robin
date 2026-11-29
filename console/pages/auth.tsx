@@ -89,12 +89,12 @@ export function LoginPage() {
   return (
     <AuthCard
       title="Sign in"
-      subtitle="Use your Supergrow account."
+      subtitle="Use your work account."
       footer={<>No account yet? <Link to="/signup" className="text-foreground hover:underline">Create one</Link></>}
     >
       <form onSubmit={f.onSubmit} className="grid gap-4">
         <Err error={f.error || initial} />
-        <Field label="Email" name="email" type="email" autoComplete="email" placeholder="you@supergrow.ai" />
+        <Field label="Email" name="email" type="email" autoComplete="email" placeholder="you@company.com" />
         <Field label="Password" name="password" type="password" autoComplete="current-password" extra={<Link to="/forgot" className="text-[12px] text-muted-foreground hover:text-foreground">Forgot?</Link>} />
         <Button disabled={f.busy} className="h-9">{f.busy && <Loader2 className="animate-spin" />} Sign in</Button>
       </form>
@@ -112,13 +112,13 @@ export function SignupPage() {
   return (
     <AuthCard
       title="Create your account"
-      subtitle="Only @supergrow.ai email addresses can sign up."
+      subtitle="Use your work email address."
       footer={<>Have an account? <Link to="/login" className="text-foreground hover:underline">Sign in</Link></>}
     >
       <form onSubmit={f.onSubmit} className="grid gap-4">
         <Err error={f.error} />
         <Field label="Name" name="name" autoComplete="name" placeholder="Ada Lovelace" />
-        <Field label="Work email" name="email" type="email" autoComplete="email" placeholder="you@supergrow.ai" />
+        <Field label="Work email" name="email" type="email" autoComplete="email" placeholder="you@company.com" />
         <Field label="Password" name="password" type="password" autoComplete="new-password" hint="At least 10 characters." />
         <Button disabled={f.busy} className="h-9">{f.busy && <Loader2 className="animate-spin" />} Create account</Button>
       </form>
@@ -134,7 +134,7 @@ export function ForgotPage() {
     <AuthCard title="Reset your password" subtitle="We will email you a link." footer={<Link to="/login" className="text-foreground hover:underline">Back to sign in</Link>}>
       <form onSubmit={f.onSubmit} className="grid gap-4">
         <Err error={f.error} />
-        <Field label="Email" name="email" type="email" autoComplete="email" placeholder="you@supergrow.ai" />
+        <Field label="Email" name="email" type="email" autoComplete="email" placeholder="you@company.com" />
         <Button disabled={f.busy} className="h-9">{f.busy && <Loader2 className="animate-spin" />} Send link</Button>
       </form>
     </AuthCard>

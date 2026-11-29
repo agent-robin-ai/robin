@@ -7,8 +7,8 @@ const row = (name: string, slack: string[] = [], linear: string[] = []) => ({
 });
 const envWith = (rows: unknown[]) => ({ DB: { prepare: () => ({ all: async () => ({ results: rows }) }) } }) as any;
 
-const API = "supergrow/supergrow-ai-api";
-const FE = "supergrow/supergrow-ai-fe";
+const API = "acme/api";
+const FE = "acme/web";
 const two = envWith([row(API, ["C_ALERTS", "C_BILLING"], ["ENG"]), row(FE, ["C_BILLING"])]);
 
 test("every repo= mention counts, in order, and unknown names are reported", async () => {
@@ -29,5 +29,5 @@ test("a single configured repo is the default", async () => {
 
 test("repo helpers", () => {
   assert.deepEqual(repoMentions("repo=a/b, repo: c/d"), ["a/b", "c/d"]);
-  assert.equal(repoDir(FE), "~/work/supergrow-ai-fe");
+  assert.equal(repoDir(FE), "~/work/web");
 });

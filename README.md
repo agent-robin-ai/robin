@@ -46,7 +46,7 @@ Slack / Linear ─► Worker /webhooks/* ─► Ingress agent (Chat SDK: verify,
 | [src/github.ts](src/github.ts), [src/pem.ts](src/pem.ts) | GitHub App auth: app JWT, per-repo installation tokens, PR creation |
 | [src/prompts.ts](src/prompts.ts), [subagents/](subagents/) | Stage prompts and the Claude Code subagent definitions |
 | [src/events.ts](src/events.ts) | Alert fingerprints, intent parsing, output line splitting |
-| [src/auth.ts](src/auth.ts) | Accounts: email and password, @supergrow.ai only, email verification, password reset, signed session cookie |
+| [src/auth.ts](src/auth.ts) | Accounts: email and password, limited to the domains in `ALLOWED_EMAIL_DOMAINS`, email verification, password reset, signed session cookie |
 | [src/settings.ts](src/settings.ts) | Onboarding settings in D1, encrypted tokens |
 | [console/](console/) | React console (Vite, Tailwind v4, shadcn/ui): session sidebar; each session has Conversation, Investigation, and Changes tabs and a composer to talk to the live agent; onboarding and settings |
 

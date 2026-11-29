@@ -6,7 +6,7 @@
 
 This guide deploys Robin on the domain `agentrobin.online` and connects it to your Slack workspace. Linear is optional and is at the end.
 
-When you finish, Robin runs at `https://agentrobin.online`. This guide calls that address the **Robin URL**. People on your team sign up with their `@supergrow.ai` email address. In Slack they write `@robin`, and alerts in the channels you choose are investigated automatically.
+When you finish, Robin runs at `https://agentrobin.online`. This guide calls that address the **Robin URL**. People on your team sign up with their work email address. In Slack they write `@robin`, and alerts in the channels you choose are investigated automatically.
 
 Plan about one hour. Do the steps in order: later steps use values from earlier steps.
 
@@ -74,6 +74,16 @@ openssl rand -base64 32 | npx wrangler secret put ENCRYPTION_KEY
 
 **Caution:** Keep this key the same after setup. If it changes, Robin cannot read its stored tokens, and everyone is signed out.
 
+### Who can sign up
+
+Only email addresses in these domains can create an account. Use a comma-separated list for more than one domain:
+
+```sh
+echo "your-company.com" | npx wrangler secret put ALLOWED_EMAIL_DOMAINS
+```
+
+Without this setting, nobody can sign up. It is a secret, so the value stays out of the repository.
+
 ### The orchestrator key
 
 Each session has an orchestrator in the Worker. It runs on Claude Sonnet 5.5 (or Haiku 5.5) through the Claude API. It answers greetings and questions about the code directly (it reads the code through the GitHub App), and it starts a VM only for investigations, fixes, and builds.
@@ -90,7 +100,7 @@ The Claude API bills these calls per token, separately from the Claude seat that
 npx wrangler email sending enable agentrobin.online
 ```
 
-This adds the email DNS records (SPF and DKIM) to the `agentrobin.online` zone. `EMAIL_FROM` in [wrangler.jsonc](wrangler.jsonc) is already `robin@agentrobin.online`. The sender domain does not control who can sign up: only `@supergrow.ai` addresses can sign up (`ALLOWED_EMAIL_DOMAINS`).
+This adds the email DNS records (SPF and DKIM) to the `agentrobin.online` zone. `EMAIL_FROM` in [wrangler.jsonc](wrangler.jsonc) is already `robin@agentrobin.online`. The sender domain does not control who can sign up; `ALLOWED_EMAIL_DOMAINS` (step 4) does.
 
 ## 6. Create the GitHub App
 
@@ -98,7 +108,7 @@ In GitHub, open your organization → **Settings** → **Developer settings** �
 
 | Field | Value |
 |---|---|
-| GitHub App name | `Robin (Supergrow)`, or any name |
+| GitHub App name | `Robin`, or any name |
 | Homepage URL | your Robin URL |
 | Setup URL | `<Robin URL>/oauth/github/callback` |
 | Redirect on update | on |
@@ -150,10 +160,10 @@ Then go back to the Slack app → **Event Subscriptions**. If the request URL sh
 ## 9. Create your account
 
 1. Open `<Robin URL>/signup`.
-2. Enter your name, your `@supergrow.ai` email, and a password of at least 10 characters.
+2. Enter your name, your work email, and a password of at least 10 characters.
 3. Open the verification email and click **Verify email**. You are signed in, and the setup page opens.
 
-Your teammates sign up the same way. Anyone with a verified `@supergrow.ai` address can use Robin.
+Your teammates sign up the same way. Anyone with a verified address in `ALLOWED_EMAIL_DOMAINS` can use Robin.
 
 ## 10. Finish the setup in Robin
 
@@ -195,7 +205,7 @@ npm run deploy
 If email sending is not on for `agentrobin.online` (step 5), Robin cannot send verification emails, and new accounts stay unverified. Until you turn it on, an admin can verify an account by hand, after checking that the person owns the address:
 
 ```sh
-npx wrangler d1 execute robin --remote --command "UPDATE users SET verified_at = datetime('now') WHERE email = 'name@supergrow.ai'"
+npx wrangler d1 execute robin --remote --command "UPDATE users SET verified_at = datetime('now') WHERE email = 'name@your-company.com'"
 ```
 
 **Caution:** Verify only people you know. A manual verification skips the proof that the person owns the inbox.
@@ -256,6 +266,6 @@ npx wrangler tail
 
 ## Security notes
 
-- `agentrobin.online` is public. Everything except the Slack and Linear webhooks needs a signed-in, verified `@supergrow.ai` user. Slack and Linear sign their webhooks, and Robin checks each signature.
+- `agentrobin.online` is public. Everything except the Slack and Linear webhooks needs a signed-in user whose verified email is in `ALLOWED_EMAIL_DOMAINS`. Slack and Linear sign their webhooks, and Robin checks each signature.
 - Never set `DEV_MODE` in [wrangler.jsonc](wrangler.jsonc) or as a secret. It turns off sign-in on `localhost`, for local development only.
 - Claude Code in the VM never gets a GitHub token. Robin pushes and opens PRs itself, with a one-hour token for one repo. Robin never merges.

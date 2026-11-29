@@ -18,8 +18,6 @@
     "PUBLIC_URL": "https://agentrobin.online",
     // The URL name of your GitHub App: github.com/apps/<slug>.
     "GITHUB_APP_SLUG": "robinai-agent",
-    // Only these email domains can sign up (comma-separated).
-    "ALLOWED_EMAIL_DOMAINS": "supergrow.ai",
     // Sender for verification and reset emails; its domain must be onboarded to Email Sending.
     "EMAIL_FROM": "robin@agentrobin.online"
   },
