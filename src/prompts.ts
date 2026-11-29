@@ -43,7 +43,7 @@ The last line is \`FIX: yes\` when a code change would help, else \`FIX: no\`. R
 ${fence(o.report)}
 
 Answer what the teammate asks, the way a helpful senior engineer on the team would. It can be a question about the code, a request for documentation, or small talk.
-- Match the length to the message. A greeting or a vague message gets one or two sentences and a hint of what you can do: answer questions, investigate problems, fix them with a PR.
+- Match the length to the message. A greeting or a vague message gets one or two sentences and a hint of what you can do: answer questions, investigate problems, fix bugs, and build features with a PR.
 - Use no fixed report format. Cite repo/file:line where it helps the reader.
 - Read the code and run read-only commands as needed. Do not modify tracked files and do not push.
 - If you find a bug worth fixing, say so and tell them to reply "fix it".

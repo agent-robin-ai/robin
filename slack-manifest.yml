@@ -1,7 +1,7 @@
 # Create the app at https://api.slack.com/apps -> "From a manifest". For another host, replace agentrobin.online with your PUBLIC_URL host.
 display_information:
   name: Robin
-  description: Triages alerts, investigates issues, and opens PRs.
+  description: Tag it to triage alerts, fix bugs, and build features. It works in its own sandbox and opens pull requests.
 features:
   bot_user:
     display_name: robin

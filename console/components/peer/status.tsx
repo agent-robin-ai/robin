@@ -33,7 +33,7 @@ export function StatusDot({ status, className }: { status: Status; className?: s
 
 export function StatusPill({ status }: { status: Status }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground">
+    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground">
       <StatusDot status={status} />
       {STATUS[status]?.label ?? status}
     </span>

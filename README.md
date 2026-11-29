@@ -5,9 +5,9 @@
   </picture>
 </p>
 
-<p align="center">An agentic SWE harness that triages, investigates, and fixes — from Slack, Linear, and its own console.</p>
+<p align="center">The AI engineer you tag to investigate, fix, and build — from Slack, Linear, and its own console.</p>
 
-Robin is an agentic SWE harness. It listens to Slack and Linear.
+Robin is an AI engineer for your team. Tag it in Slack, Linear, or its console to triage alerts, answer questions about your code, fix bugs, or build features. It works in its own sandbox and opens pull requests for you to review.
 
 - An alert in a Slack alert channel starts a triage automatically. Robin posts the findings in the same thread with the buttons **Shall I fix** and **I will fix it**.
 - A user can tag `@robin` in Slack or Linear, or write in the console. An orchestrator in the Worker ([src/orchestrator.ts](src/orchestrator.ts), Claude Sonnet 5.5 on the Claude API) reads each message. It answers greetings and code questions itself, with read-only GitHub tools, and starts a VM for investigations, fixes, and long answers.
@@ -58,7 +58,16 @@ See [DEPLOY.md](DEPLOY.md). It deploys Robin on `agentrobin.online` and connects
 
 `npm run dev` runs the whole control plane on your machine: the Worker, the Durable Objects, the queue, the workflows, D1, and R2. Outbound calls to the sandbox provider, GitHub, and Claude work from localhost. Only Slack and Linear need a tunnel, because they must send webhooks to you.
 
-With `DEV_MODE=true` in `.dev.vars`, requests to `localhost` skip sign-in. To test accounts locally, open the console on `http://127.0.0.1:5173` instead: dev mode does not apply there. The sign-up and reset pages then show the email link on the page, and the terminal prints it. Never set `DEV_MODE` in `wrangler.jsonc` or in production.
+With `DEV_MODE=true` in `.dev.vars`, requests to `localhost` skip sign-in. To test accounts locally, open the console on `http://[::1]:5173` instead: dev mode does not apply there. (Vite listens on `localhost`, which is `::1` on macOS, so `127.0.0.1` may not answer.) The sign-up and reset pages then show the email link on the page, and the terminal prints it. Never set `DEV_MODE` in `wrangler.jsonc` or in production.
+
+### Against the production database
+
+`npm run dev:remote` runs everything locally except D1, which is the production database. Sign in with your real account on `http://[::1]:5173`, or use the dev-mode user on `localhost`.
+
+**Caution:** Every write goes to production: sessions, settings, repos, and users.
+
+- Durable Objects, queues, workflows, and R2 stay local. Production sessions show in the list, but their logs are empty locally. Sessions that you start locally also show in production, without their logs.
+- Stored tokens are encrypted with the production `ENCRYPTION_KEY`. If `.dev.vars` has a different key, local tasks cannot read them. Do not save tokens in Settings while you use `dev:remote` with a different key: that overwrites the production values with ones that production cannot read.
 
 ### Level 1: no accounts
 

@@ -7,7 +7,6 @@ import { AppShell } from "@/components/peer/shell";
 import { RobinIcon } from "@/components/peer/brand";
 import { HomePage } from "@/pages/home";
 import { SessionPage } from "@/pages/session";
-import { SettingsPage } from "@/pages/settings";
 import { OnboardingPage } from "@/pages/onboarding";
 import { ForgotPage, LoginPage, ResetPage, SignupPage } from "@/pages/auth";
 import { useApi, type SetupState, type User } from "@/lib/api";
@@ -38,7 +37,8 @@ function App() {
   const session = path.match(/^\/s\/(.+)$/)?.[1];
   return (
     <AppShell user={me.data} setup={setup.data} reloadSetup={setup.reload}>
-      {session ? <SessionPage key={session} id={decodeURIComponent(session)} /> : path.startsWith("/settings") ? <SettingsPage /> : <HomePage />}
+      {/* /settings opens the Settings modal over the home page (the shell handles it). */}
+      {session ? <SessionPage key={session} id={decodeURIComponent(session)} /> : <HomePage />}
     </AppShell>
   );
 }

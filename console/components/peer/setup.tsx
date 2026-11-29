@@ -75,9 +75,12 @@ function items(s: SetupState, reload: () => void): Item[] {
   return list;
 }
 
-export function SetupList({ setup, reload }: Props) {
+// The steps without their forms, for the sidebar checklist.
+export const setupSteps = (s: SetupState) => items(s, () => {}).map(({ key, title, done, optional, icon }) => ({ key, title, done, optional, icon }));
+
+export function SetupList({ setup, reload, focus }: Props & { focus?: string }) {
   const list = items(setup, reload);
-  const [open, setOpen] = useState<string | null>(() => list.find((i) => !i.done && !i.optional)?.key ?? null);
+  const [open, setOpen] = useState<string | null>(() => focus ?? list.find((i) => !i.done && !i.optional)?.key ?? null);
   const done = list.filter((i) => i.done).length;
   return (
     <div>

@@ -1,26 +1,23 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ChevronDown, FolderGit2 } from "lucide-react";
+import { ChevronDown, FolderGit2, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { RobinIcon } from "@/components/peer/brand";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Composer } from "@/components/peer/composer";
 import { PageHeader, useShell } from "@/components/peer/shell";
 import { api, type Repo } from "@/lib/api";
-import { Link, navigate } from "@/lib/router";
-
-const EXAMPLES = [
-  "Why does checkout return 500 for EU customers since this morning?",
-  "Explain how the billing proration job decides the cutoff date",
-  "Fix the flaky SubscriptionService renewal test",
-];
+import { navigate } from "@/lib/router";
 
 export function HomePage() {
-  const { setup, reloadSessions } = useShell();
+  const { setup, reloadSessions, openSettings } = useShell();
   const repos = setup?.repos ?? [];
   const [picked, setPicked] = useState<string[]>(repos[0] ? [repos[0].name] : []);
-  const [seed, setSeed] = useState(0);
-  const [draft, setDraft] = useState("");
+  useEffect(() => {
+    document.title = "Robin · The AI engineer you tag to investigate, fix, and build";
+  }, []);
 
   const start = async (text: string) => {
     // The first repo's snapshot starts the VM, so repos with a snapshot go first.
@@ -37,33 +34,27 @@ export function HomePage() {
   };
 
   return (
-    <div className="flex min-h-svh flex-col">
+    <div className="flex min-h-full flex-col">
       <PageHeader bordered={false} />
-      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-4 pb-24">
-        <h1 className="mb-1 text-xl font-semibold tracking-tight">What should Robin look at?</h1>
-        <p className="mb-5 text-sm text-muted-foreground">Ask a question, describe a bug, or say “fix …”. Robin works in its own VM, across one or more repos, and reports back here.</p>
+      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 pb-24">
+        <RobinIcon className="mb-4 size-12 opacity-60 grayscale" />
+        <h1 className="mb-6 text-lg font-medium tracking-tight text-foreground/80">What should Robin look at?</h1>
         <Composer
-          key={seed}
+          className="w-full"
           autoFocus
-          placeholder="Ask or build anything"
-          initialText={draft}
+          placeholder="Ask, investigate, or fix anything"
           onSend={start}
           footer={
             repos.length > 0 ? (
               <RepoPicker repos={repos} value={picked} onChange={setPicked} />
             ) : (
-              <Link to="/settings" className="text-xs text-muted-foreground underline-offset-2 hover:underline">Add a repository first</Link>
+              <Button size="xs" variant="outline" onClick={() => openSettings("repos")} className="text-muted-foreground">
+                <Plus /> Add a repository
+              </Button>
             )
           }
-          hint="Enter to send · Shift+Enter for a new line · write repo=owner/name later to add a repo"
+          hint="Enter to send · Shift+Enter for a new line"
         />
-        <div className="mt-4 flex flex-wrap gap-2">
-          {EXAMPLES.map((e) => (
-            <button key={e} onClick={() => { setDraft(e); setSeed((n) => n + 1); }} className="rounded-full border px-3 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">
-              {e}
-            </button>
-          ))}
-        </div>
       </div>
     </div>
   );

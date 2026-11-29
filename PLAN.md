@@ -1,6 +1,6 @@
 # Robin: build plan (Cloudflare and boat.dev)
 
-Robin is an agentic SWE harness. It listens to GitHub, Linear, and Slack. It triages alerts and failures automatically. Users can tag it in all three sources to triage, write documentation, or fix a task. It does the work in a boat.dev sandbox, opens a PR, and shows its work in a console.
+Robin is an AI engineer that a team tags to investigate, fix, and build. It listens to GitHub, Linear, and Slack. It triages alerts and failures automatically. Users can tag it in all three sources to triage, write documentation, or fix a task. It does the work in a boat.dev sandbox, opens a PR, and shows its work in a console.
 
 The control plane runs on Cloudflare: Workers, Queues, Durable Objects (through the Agents SDK), Workflows, D1, R2, and Access. The sandboxes run on [boat.dev](https://boat.dev/).
 

@@ -74,9 +74,13 @@ export function SessionPage({ id }: { id: string }) {
     }
   };
 
+  useEffect(() => {
+    document.title = state?.title ? `${state.title} · Robin` : "Robin";
+  }, [state?.title]);
+
   if (!state?.id) {
     return (
-      <div className="flex min-h-svh flex-col">
+      <div className="flex min-h-full flex-col">
         <PageHeader><span className="text-sm text-muted-foreground">Starting session…</span></PageHeader>
         <div className="mx-auto w-full max-w-3xl space-y-3 p-6"><Skeleton className="h-16" /><Skeleton className="h-24" /></div>
       </div>
@@ -91,7 +95,7 @@ export function SessionPage({ id }: { id: string }) {
   ];
 
   return (
-    <div className="flex h-svh flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       <PageHeader
         center={
         <div className="flex items-center rounded-lg bg-muted p-0.5" role="tablist">
