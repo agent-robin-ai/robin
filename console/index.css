@@ -173,3 +173,13 @@
   color: var(--brand-foreground);
   font: 600 13px/1 var(--font-sans);
 }
+
+/* The composer glides from the middle of the new-session page to the bottom of the session. */
+::view-transition-group(composer) {
+  animation-duration: 480ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+}

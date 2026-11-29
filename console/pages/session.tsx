@@ -99,21 +99,24 @@ export function SessionPage({ id }: { id: string }) {
     const row = sessions?.find((x) => x.id === id);
     const first = firstMessage.get(id);
     return (
-      <div className="flex min-h-full flex-col">
+      <div className="relative flex h-full min-h-0 flex-col">
         <PageHeader>
           <h1 className="min-w-0 truncate text-[14px] font-medium">{row?.title ?? first?.text ?? "Session"}</h1>
           {row && <StatusPill status={row.status} />}
         </PageHeader>
         <div className="mx-auto w-full max-w-3xl space-y-1 px-5 pt-6">
           {first && (
-            <Msg avatar={<Avatar className="size-7"><AvatarFallback className="text-[10px]">{initials(first.author || user.name)}</AvatarFallback></Avatar>} who={first.author || user.name} at={first.at}>
+            <UserMsg who={first.author || user.name} at={first.at}>
               <Markdown>{first.text}</Markdown>
-            </Msg>
+            </UserMsg>
           )}
-          <Msg avatar={<RobinIcon className="size-7" />} who="Robin" at={first?.at ?? new Date().toISOString()} boxed>
+          <Msg avatar={<RobinIcon className="size-7" />} who="Robin" at={first?.at ?? new Date().toISOString()}>
             <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> {first ? "Starting the session…" : "Loading…"}</p>
           </Msg>
         </div>
+        <ComposerDock>
+          <Composer className="pointer-events-auto mx-auto max-w-3xl [view-transition-name:composer]" placeholder="Ask a follow-up or ask for changes…" onSend={async () => { toast("Robin is starting the session. Send this again in a moment."); throw new Error("not ready"); }} />
+        </ComposerDock>
       </div>
     );
   }
@@ -182,7 +185,7 @@ export function SessionPage({ id }: { id: string }) {
           {/* Floats over the conversation, like a chat input. Investigation is notes and logs; Changes has its own review bar. */}
           {tab === "conversation" && <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background from-60% to-transparent px-5 pb-3 pt-10">
             <Composer
-              className="pointer-events-auto mx-auto max-w-3xl"
+              className="pointer-events-auto mx-auto max-w-3xl [view-transition-name:composer]"
               placeholder={state.status === "awaiting_decision" ? "Ask a follow-up, or say “fix it”…" : "Ask a follow-up or ask for changes…"}
               onSend={(text) => call("send", [text])}
               hint={
@@ -252,19 +255,19 @@ function Conversation({ rows, state, draft, onDecide }: { rows: Row[]; state: Ta
           switch (it.kind) {
             case "user":
               return (
-                <Msg key={`${it.id}-u`} avatar={<Avatar className="size-7"><AvatarFallback className="text-[10px]">{initials(it.author)}</AvatarFallback></Avatar>} who={it.author} at={it.at}>
+                <UserMsg key={`${it.id}-u`} who={it.author} at={it.at}>
                   {it.intent === "fix" ? <p className="text-sm">Asked Robin to fix it.</p>
                     : it.intent === "self" ? <p className="text-sm">Took this over.</p>
                     : it.intent === "close" ? <p className="text-sm">Closed the session.</p>
                     : <Markdown>{it.text}</Markdown>}
-                </Msg>
+                </UserMsg>
               );
             case "peer": {
               const showAsk = it.ask && it.id === lastAsk && state.status === "awaiting_decision";
               // A buttons-only message has nothing to show once the decision is made.
               if (!it.text && !showAsk) return null;
               return (
-                <Msg key={`${it.id}-p`} avatar={<RobinIcon className="size-7" />} who="Robin" at={it.at} boxed>
+                <Msg key={`${it.id}-p`} avatar={<RobinIcon className="size-7" />} who="Robin" at={it.at}>
                   {it.text && <Markdown>{it.text}</Markdown>}
                   {showAsk && (
                     <div className="mt-3 flex gap-2">
@@ -286,7 +289,7 @@ function Conversation({ rows, state, draft, onDecide }: { rows: Row[]; state: Ta
           }
         })}
         {draft && (
-          <Msg avatar={<RobinIcon className="size-7" />} who="Robin" at={new Date().toISOString()} boxed>
+          <Msg avatar={<RobinIcon className="size-7" />} who="Robin" at={new Date().toISOString()}>
             {draft.text ? (
               <Markdown>{`${draft.text} ▍`}</Markdown>
             ) : (
@@ -303,14 +306,24 @@ function Conversation({ rows, state, draft, onDecide }: { rows: Row[]; state: Ta
   );
 }
 
-function Msg({ avatar, who, at, boxed, children }: { avatar: ReactNode; who: string; at: string; boxed?: boolean; children: ReactNode }) {
+export function Msg({ avatar, who, at, children }: { avatar: ReactNode; who: string; at: string; children: ReactNode }) {
   return (
     <div className="flex gap-3 pb-2 pt-4">
       <div className="shrink-0">{avatar}</div>
       <div className="min-w-0 flex-1">
         <p className="mb-1 text-[12px] text-muted-foreground"><span className="font-medium text-foreground">{who}</span> · {ago(at)}</p>
-        <div className={cn(boxed && "rounded-lg border bg-card px-4 py-3")}>{children}</div>
+        {children}
       </div>
+    </div>
+  );
+}
+
+// A person's message: a borderless tinted bubble on the right. The name stays, because sessions have several people.
+export function UserMsg({ who, at, children }: { who: string; at: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-end pb-2 pt-4">
+      <p className="mb-1 text-[12px] text-muted-foreground">{who} · {ago(at)}</p>
+      <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-brand/10 px-4 py-2.5 dark:bg-brand/15">{children}</div>
     </div>
   );
 }
@@ -975,3 +988,8 @@ function Details({ state, rows, onClose }: { state: TaskState; rows: Row[]; onCl
 
 // Older sessions have only `repo`; newer ones list every repo, primary first.
 const repoList = (s: TaskState) => s.repos ?? (s.repo ? [s.repo] : []);
+
+// The floating composer area at the bottom of a conversation.
+export function ComposerDock({ children }: { children: ReactNode }) {
+  return <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background from-60% to-transparent px-5 pb-3 pt-10">{children}</div>;
+}
