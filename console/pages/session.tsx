@@ -323,7 +323,7 @@ export function UserMsg({ who, at, children }: { who: string; at: string; childr
   return (
     <div className="flex flex-col items-end pb-2 pt-4">
       <p className="mb-1 text-[12px] text-muted-foreground">{who} · {ago(at)}</p>
-      <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-brand/10 px-4 py-2.5 dark:bg-brand/15">{children}</div>
+      <div className="max-w-[85%] rounded-2xl bg-brand/10 px-4 py-2.5 dark:bg-muted">{children}</div>
     </div>
   );
 }
