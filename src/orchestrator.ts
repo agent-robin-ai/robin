@@ -1,14 +1,14 @@
 // The always-on front desk of each session: answers in the Worker and starts a VM only for deep work.
 import Anthropic from "@anthropic-ai/sdk";
 import { ghRead } from "./github";
-import { getSecret, getSetting, setSetting } from "./settings";
+import { getSecret, getSetting } from "./settings";
 
 type Msg = Anthropic.Beta.BetaMessageParam;
 export type VmMode = "investigate" | "fix" | "answer";
 
 export const ORCHESTRATOR_MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5"] as const;
 export type OrchestratorModel = (typeof ORCHESTRATOR_MODELS)[number];
-export type OrchestratorConfig = { key: string; model: OrchestratorModel };
+export type OrchestratorConfig = { key: string; model: OrchestratorModel; quick: boolean };
 
 // Cached for a minute: every message needs it, and each D1 read is a subrequest.
 let cached: { until: number; config: Promise<OrchestratorConfig | null> } | null = null;
@@ -19,8 +19,8 @@ export function orchestratorConfig(env: Env): Promise<OrchestratorConfig | null>
   const config = (async () => {
     const key = (await getSecret(env, "anthropic_api_key").catch(() => null)) || env.ANTHROPIC_API_KEY;
     if (!key) return null;
-    const model = (await getSetting(env, "orchestrator_model")) as OrchestratorModel | null;
-    return { key, model: model && ORCHESTRATOR_MODELS.includes(model) ? model : "claude-sonnet-5-5" };
+    const [model, quick] = await Promise.all([getSetting(env, "orchestrator_model") as Promise<OrchestratorModel | null>, getSetting(env, "orchestrator_quick")]);
+    return { key, model: model && ORCHESTRATOR_MODELS.includes(model) ? model : "claude-sonnet-5-5", quick: quick === "on" };
   })();
   cached = { until: Date.now() + 60_000, config };
   return config;
@@ -164,8 +164,8 @@ async function runTool(env: Env, host: Host, name: string, input: any): Promise<
 // Runs one turn. Appends to `history` in place (full content blocks, so thinking stays valid) and returns the reply to post.
 export async function orchestrate(env: Env, config: OrchestratorConfig, host: Host, history: Msg[], userText: string): Promise<{ reply: string; handedOff: boolean }> {
   const client = new Anthropic({ apiKey: config.key });
-  // Settings shows when the orchestrator last answered.
-  await setSetting(env, "orchestrator_last_used", new Date().toISOString()).catch(() => {});
+  // Quick: Sonnet 5.5 skips thinking before its first answer and thinks only between tool calls.
+  const quick = config.quick && config.model === "claude-sonnet-5-5";
   history.push({ role: "user", content: userText });
   let handedOff = false;
   for (let step = 0; step < MAX_STEPS; step++) {
@@ -179,8 +179,10 @@ export async function orchestrate(env: Env, config: OrchestratorConfig, host: Ho
       cache_control: { type: "ephemeral" },
       // Routing and short code answers do well at low effort, and it answers much sooner.
       output_config: { effort: "low" },
+      ...(quick ? { thinking: { type: "between_tools" as const } } : {}),
       // On Sonnet, a safety decline re-runs on a fallback model inside the same call; Haiku has no server-side fallback.
-      ...(config.model === "claude-sonnet-5-5" ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+      // Not with quick: the fallback model would get between_tools, which only Sonnet 5.5 accepts.
+      ...(config.model === "claude-sonnet-5-5" && !quick ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
     });
     stream.on("text", (delta) => host.onText?.(delta));
     const res = await stream.finalMessage();

@@ -34,7 +34,7 @@ export type SetupState = {
   linear: { org: string | null; configured: boolean };
   sandbox: { provider: "boat" | "daytona" };
   secrets: { claude_token: boolean; boat_api_key: boolean; daytona_api_key: boolean; anthropic_api_key: boolean };
-  orchestrator: { model: "claude-sonnet-5-5" | "claude-haiku-5-5"; envKey: boolean; lastUsed: string | null };
+  orchestrator: { model: "claude-sonnet-5-5" | "claude-haiku-5-5"; quick: boolean; envKey: boolean; lastUsed: string | null };
   alertChannels: string[];
   repos: Repo[];
   publicUrl: string;

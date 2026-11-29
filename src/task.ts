@@ -1,7 +1,7 @@
 import { Agent, callable, getAgentByName, getCurrentAgent, type Connection, type ConnectionContext } from "agents";
 import { lineStats, parseDecision, parseMode, type Mode, type PeerEvent } from "./events";
 import { demoDiffs, demoRows, demoState } from "./demo";
-import { getSecret, listRepos, pickRepos, repoDir, repoMentions } from "./settings";
+import { getSecret, listRepos, pickRepos, repoDir, repoMentions, setSetting } from "./settings";
 import { shq } from "./boat";
 import { sandboxFor } from "./sandbox";
 import { sessionsChanged } from "./sessions";
@@ -90,10 +90,15 @@ export class TaskAgent extends Agent<Env, TaskState> {
     )
       .bind(s.id, s.title, s.source, s.kind, s.status, s.repo, s.prUrl ?? null, s.createdAt, new Date().toISOString())
       .run();
-    await sessionsChanged(this.env);
+    this.ctx.waitUntil(sessionsChanged(this.env));
   }
 
   // ---- Called by the queue consumer ----
+
+  // Accepts an event and handles it in the background, so the caller (the console's route) answers at once.
+  startEvent(ev: PeerEvent) {
+    this.ctx.waitUntil(this.handleEvent(ev).catch((err) => console.error("event failed", this.name, err)));
+  }
 
   async handleEvent(ev: PeerEvent) {
     if (!this.state?.id) return this.begin(ev);
@@ -129,7 +134,11 @@ export class TaskAgent extends Agent<Env, TaskState> {
   }
 
   private async begin(ev: PeerEvent) {
-    const { repos, unknown } = await pickRepos(this.env, ev.channelId, ev.text);
+    // Independent reads at the same time: repo routing and the orchestrator's key.
+    const [{ repos, unknown }, config] = await Promise.all([
+      pickRepos(this.env, ev.channelId, ev.text),
+      ev.kind === "alert" ? null : orchestratorConfig(this.env),
+    ]);
     const repo = repos[0];
     const title = (ev.text.split("\n").find((l) => l.trim()) ?? "Untitled").replace(/<@[^>]+>\s*/g, "").slice(0, 120);
     this.setState({
@@ -152,11 +161,14 @@ export class TaskAgent extends Agent<Env, TaskState> {
       createdAt: new Date().toISOString(),
     });
     this.logUser({ intent: "chat", text: ev.text, author: ev.author });
-    await this.env.DB.prepare("INSERT OR IGNORE INTO threads (thread_id, task_id) VALUES (?, ?)").bind(ev.threadId, this.name).run();
+    const thread = this.env.DB.prepare("INSERT OR IGNORE INTO threads (thread_id, task_id) VALUES (?, ?)").bind(ev.threadId, this.name).run();
     if (unknown.length) await this.say(cannotAccess(unknown));
     // Alerts always need the VM; mentions go to the orchestrator first.
-    if (ev.kind === "alert" || !(await orchestratorConfig(this.env))) return this.start();
-    await this.save({ status: "idle" });
+    if (!config) {
+      await thread;
+      return this.start();
+    }
+    await Promise.all([thread, this.save({ status: "idle" })]);
     await this.converse({ intent: "chat", text: ev.text, author: ev.author }, true);
   }
 
@@ -209,6 +221,7 @@ export class TaskAgent extends Agent<Env, TaskState> {
       }, history, turn);
       // Saved only after a full turn: a half turn (a tool call without its result) breaks the next request.
       for (const msg of history.slice(before)) this.sql`INSERT INTO orch (msg) VALUES (${JSON.stringify(msg)})`;
+      this.ctx.waitUntil(setSetting(this.env, "orchestrator_last_used", new Date().toISOString()).catch(() => {}));
       await draft.finish(reply || (handedOff ? "" : "I have nothing to add."));
     } catch (err) {
       console.error("orchestrator failed", this.name, err);

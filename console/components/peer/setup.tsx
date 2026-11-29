@@ -223,6 +223,19 @@ export function OrchestratorSetup({ setup, reload }: Props) {
           ))}
         </div>
       </div>
+      {setup.orchestrator.model === "claude-sonnet-5-5" && (
+        <label className="flex items-start gap-2.5 text-[13px]">
+          <Checkbox
+            className="mt-0.5"
+            checked={setup.orchestrator.quick}
+            onCheckedChange={(v) => run(api("/setup/orchestrator", { body: { quick: v === true } }), v === true ? "Quick first reply on" : "Quick first reply off", reload)}
+          />
+          <span>
+            <span className="font-medium">Quick first reply</span>
+            <span className="block text-[12px] text-muted-foreground">Sonnet skips thinking before its first answer and thinks only between tool calls. The first words come about 1–2 s sooner; answers to hard questions can be thinner.</span>
+          </span>
+        </label>
+      )}
     </div>
   );
 }

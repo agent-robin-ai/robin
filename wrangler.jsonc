@@ -41,7 +41,8 @@
   "queues": {
     "producers": [{ "binding": "EVENTS", "queue": "robin-events" }],
     "consumers": [
-      { "queue": "robin-events", "max_batch_size": 10, "max_retries": 5, "dead_letter_queue": "robin-events-dlq" }
+      // No batch wait (the default is 5 s): messages are one at a time, and each one waits for a reply.
+      { "queue": "robin-events", "max_batch_size": 10, "max_batch_timeout": 0, "max_retries": 5, "dead_letter_queue": "robin-events-dlq" }
     ]
   },
   "d1_databases": [{ "binding": "DB", "database_name": "robin", "database_id": "83031a75-a7b7-4e7f-a32a-671a72465a61", "migrations_dir": "migrations" }],

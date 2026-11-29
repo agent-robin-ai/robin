@@ -42,6 +42,7 @@ async function setupState(env: Env) {
     onboardedAt: await s("onboarded_at"),
     orchestrator: {
       model: (await s("orchestrator_model")) ?? "claude-sonnet-5-5",
+      quick: (await s("orchestrator_quick")) === "on",
       envKey: !!env.ANTHROPIC_API_KEY,
       lastUsed: await s("orchestrator_last_used"),
     },
@@ -53,7 +54,7 @@ async function setupState(env: Env) {
   };
 }
 
-async function api(req: Request, env: Env, url: URL, user: User): Promise<Response> {
+async function api(req: Request, env: Env, url: URL, user: User, ctx: ExecutionContext): Promise<Response> {
   const path = url.pathname.replace(/^\/api/, "");
   const body = req.method === "POST" ? ((await req.json().catch(() => ({}))) as any) : null;
   const route = (method: string, pattern: RegExp) => (req.method === method ? path.match(pattern) : null);
@@ -78,7 +79,8 @@ async function api(req: Request, env: Env, url: URL, user: User): Promise<Respon
   if (route("POST", /^\/tasks$/)) {
     if (typeof body.text !== "string" || !body.text.trim()) throw new HttpError(400, "Describe the task.");
     const threadId = `console:${crypto.randomUUID()}`;
-    await env.EVENTS.send({
+    // The console needs no webhook acknowledgement, so it skips the queue and goes straight to the session.
+    const ev = {
       source: "console",
       kind: body.kind === "alert" ? "alert" : "mention",
       threadId,
@@ -88,7 +90,8 @@ async function api(req: Request, env: Env, url: URL, user: User): Promise<Respon
       text: [body.text, ...(Array.isArray(body.repos) ? body.repos : body.repo ? [body.repo] : []).filter((r: unknown) => typeof r === "string" && /^[\w.-]+\/[\w.-]+$/.test(r)).map((r: string) => `repo=${r}`)].join("\n\n"),
       author: user.name,
       at: new Date().toISOString(),
-    } satisfies PeerEvent);
+    } satisfies PeerEvent;
+    ctx.waitUntil((await getAgentByName(env.TaskAgent, taskIdFor(ev))).startEvent(ev));
     return json({ taskId: body.kind === "alert" ? null : `thread:${threadId}` });
   }
 
@@ -130,8 +133,11 @@ async function api(req: Request, env: Env, url: URL, user: User): Promise<Respon
   }
 
   if (route("POST", /^\/setup\/orchestrator$/)) {
-    if (!ORCHESTRATOR_MODELS.includes(body.model)) throw new HttpError(400, "Pick Sonnet 5.5 or Haiku 5.5.");
-    await setSetting(env, "orchestrator_model", body.model);
+    if (body.model !== undefined) {
+      if (!ORCHESTRATOR_MODELS.includes(body.model)) throw new HttpError(400, "Pick Sonnet 5.5 or Haiku 5.5.");
+      await setSetting(env, "orchestrator_model", body.model);
+    }
+    if (body.quick !== undefined) await setSetting(env, "orchestrator_quick", body.quick ? "on" : "off");
     forgetOrchestratorConfig();
     return json({ ok: true });
   }
@@ -236,7 +242,7 @@ const handler = {
 
     if (p.startsWith("/api/")) {
       try {
-        return await api(req, env, url, user);
+        return await api(req, env, url, user, ctx);
       } catch (err) {
         if (err instanceof HttpError) return json({ error: err.message }, err.status);
         console.error("api error", p, err);
