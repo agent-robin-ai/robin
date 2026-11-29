@@ -35,6 +35,8 @@ type LogStatus = "loading" | "ready" | { error: string };
 export function SessionPage({ id }: { id: string }) {
   const [state, setState] = useState<TaskState>();
   const [rows, setRows] = useState<Row[]>([]);
+  // Robin's reply while it is being written; the final reply arrives as a log row.
+  const [draft, setDraft] = useState<{ text: string; status: string } | null>(null);
   // "loading" until the first getLog answers; an error message if it fails.
   const [log, setLog] = useState<LogStatus>("loading");
   // Card links in Slack open a tab directly: ?tab=investigation or ?tab=changes.
@@ -51,6 +53,7 @@ export function SessionPage({ id }: { id: string }) {
       try {
         const msg = JSON.parse(m.data);
         if (msg.type === "log") setRows((r) => (r.some((x) => x.id === msg.row.id) ? r : [...r, msg.row]));
+        if (msg.type === "draft") setDraft(msg.done ? null : { text: msg.text ?? "", status: msg.status ?? "" });
         if (msg.type === "deleted") {
           reloadSessions();
           navigate("/", true);
@@ -149,7 +152,7 @@ export function SessionPage({ id }: { id: string }) {
 
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {tab === "conversation" && <Conversation rows={rows} state={state} onDecide={(d) => call("decide", [d])} />}
+          {tab === "conversation" && <Conversation rows={rows} state={state} draft={draft} onDecide={(d) => call("decide", [d])} />}
           {tab === "investigation" && <Investigation rows={rows} state={state} log={log} onRetry={loadLog} />}
           {tab === "changes" && <Changes agent={agent} state={state} onSent={() => setTab("conversation")} />}
           {/* Floats over the conversation, like a chat input. Investigation is notes and logs; Changes has its own review bar. */}
@@ -208,14 +211,14 @@ function toItems(rows: Row[]): Item[] {
   return out;
 }
 
-function Conversation({ rows, state, onDecide }: { rows: Row[]; state: TaskState; onDecide: (d: "fix" | "self") => Promise<unknown> }) {
+function Conversation({ rows, state, draft, onDecide }: { rows: Row[]; state: TaskState; draft: { text: string; status: string } | null; onDecide: (d: "fix" | "self") => Promise<unknown> }) {
   const items = useMemo(() => toItems(rows), [rows]);
   const { nodes } = useMemo(() => buildTree(rows), [rows]);
   const end = useRef<HTMLDivElement>(null);
   // Braces matter: newer Chrome returns a Promise from scrollIntoView, and React would call it as cleanup.
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [items.length]);
+  }, [items.length, draft?.text.length, draft?.status]);
   const lastAsk = [...items].reverse().find((i) => i.kind === "peer" && i.ask)?.id;
 
   return (
@@ -258,6 +261,15 @@ function Conversation({ rows, state, onDecide }: { rows: Row[]; state: TaskState
               return <p key={`${it.id}-d`} className="pl-10 pt-1 text-[11px] text-muted-foreground/80">{it.text}</p>;
           }
         })}
+        {draft && (
+          <Msg avatar={<RobinIcon className="size-7" />} who="Robin" at={new Date().toISOString()} boxed>
+            {draft.text ? (
+              <Markdown>{`${draft.text} ▍`}</Markdown>
+            ) : (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> {draft.status || "Thinking…"}</p>
+            )}
+          </Msg>
+        )}
         {isWorking(state.status) && (
           <p className="flex items-center gap-2 pl-10 pt-2 text-[13px] text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> {STATUS[state.status].label}…</p>
         )}

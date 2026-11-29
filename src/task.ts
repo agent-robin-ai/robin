@@ -199,17 +199,70 @@ export class TaskAgent extends Agent<Env, TaskState> {
     }
     const history = rows.map((r) => JSON.parse(r.msg) as Anthropic.Beta.BetaMessageParam);
     const before = history.length;
+    const draft = await this.openDraft();
     try {
-      const { reply } = await orchestrate(this.env, config, { repos: all, runInVm: (mode, brief, repos) => this.runInVm(mode, brief, repos, m.author) }, history, turn);
+      const { reply, handedOff } = await orchestrate(this.env, config, {
+        repos: all,
+        runInVm: (mode, brief, repos) => this.runInVm(mode, brief, repos, m.author),
+        onText: (d) => draft.text(d),
+        onStatus: (st) => draft.status(st),
+      }, history, turn);
       // Saved only after a full turn: a half turn (a tool call without its result) breaks the next request.
       for (const msg of history.slice(before)) this.sql`INSERT INTO orch (msg) VALUES (${JSON.stringify(msg)})`;
-      if (reply) await this.say(reply);
+      await draft.finish(reply || (handedOff ? "" : "I have nothing to add."));
     } catch (err) {
       console.error("orchestrator failed", this.name, err);
-      await this.say(`I could not answer that: ${err instanceof Error ? err.message : String(err)}`);
+      await draft.finish(`I could not answer that: ${err instanceof Error ? err.message : String(err)}`);
     }
     const seen = this.sql<{ id: number }>`SELECT COALESCE(MAX(id), 0) AS id FROM log`[0].id;
     await this.save({ orchSeen: seen });
+  }
+
+  // A reply in progress. The console gets it about 6 times a second; Slack gets a placeholder that is edited
+  // about every 1.5 s (Slack limits edits), and the final reply replaces it. Linear gets only the final reply.
+  private async openDraft() {
+    let text = "";
+    let status = "Thinking…";
+    let slackAt = 0;
+    let slackTimer: ReturnType<typeof setTimeout> | undefined;
+    let consoleTimer: ReturnType<typeof setTimeout> | undefined;
+    const s = this.state!;
+    const slack = s.source === "slack" && !s.demo;
+    const ingress = slack ? await getAgentByName(this.env.Ingress, "main") : null;
+    const placeholder = ingress ? await ingress.say(s.threadId, s.tenantId, "💭 Thinking…").catch(() => null) : null;
+
+    const toConsole = () => {
+      consoleTimer = undefined;
+      this.broadcast(JSON.stringify({ type: "draft", text, status }));
+    };
+    const toSlack = async () => {
+      slackTimer = undefined;
+      slackAt = Date.now();
+      const body = text ? `${shorten(text, 1500, this.link)} ▍` : `💭 ${status}`;
+      await ingress!.edit(s.threadId, s.tenantId, placeholder!, { markdown: body }).catch(() => {});
+    };
+    const changed = () => {
+      consoleTimer ??= setTimeout(toConsole, 150);
+      if (placeholder && !slackTimer) slackTimer = setTimeout(toSlack, Math.max(0, 1500 - (Date.now() - slackAt)));
+    };
+    toConsole();
+    return {
+      text: (d: string) => { text += d; changed(); },
+      // A tool call ends the text written before it: the status replaces it until the next answer starts.
+      status: (st: string) => { status = st; text = ""; changed(); },
+      finish: async (reply: string) => {
+        clearTimeout(consoleTimer);
+        clearTimeout(slackTimer);
+        this.broadcast(JSON.stringify({ type: "draft", done: true }));
+        if (!reply) {
+          if (placeholder) await ingress!.edit(s.threadId, s.tenantId, placeholder, { markdown: "🧭 Handing this to the coding agent." }).catch(() => {});
+          return;
+        }
+        if (!placeholder) return void (await this.say(reply));
+        this.ingest("peer", [JSON.stringify({ type: "peer_say", text: reply })]);
+        await ingress!.edit(s.threadId, s.tenantId, placeholder, { markdown: shorten(reply, 1500, this.link) }).catch(() => this.say(reply));
+      },
+    };
   }
 
   private async runInVm(mode: VmMode, brief: string, repos: string[], author: string): Promise<string> {
@@ -420,7 +473,9 @@ export class TaskAgent extends Agent<Env, TaskState> {
   @callable()
   async send(text: string) {
     if (!text?.trim()) throw new Error("Write a message.");
-    await this.converse({ intent: "chat", text: text.trim(), author: this.caller() });
+    const turn = this.converse({ intent: "chat", text: text.trim(), author: this.caller() });
+    // The reply streams over the WebSocket, so the composer is free right away; the object keeps running.
+    this.ctx.waitUntil(turn.catch((err) => console.error("turn failed", this.name, err)));
   }
 
   @callable()

@@ -46,7 +46,20 @@ const MAX_FILE_LINES = 400;
 export type Host = {
   repos: string[]; // every repo Robin can read
   runInVm(mode: VmMode, brief: string, repos: string[]): Promise<string>;
+  // Live progress: text as the model writes it, and a status line while a tool runs (which starts a new draft).
+  onText?(delta: string): void;
+  onStatus?(status: string): void;
 };
+
+function toolStatus(name: string, input: any): string {
+  switch (name) {
+    case "search_code": return `Searching the code for “${input.query ?? ""}”`;
+    case "read_file": return `Reading ${input.path || "the repo root"}`;
+    case "list_commits": return input.path ? `Checking recent commits to ${input.path}` : "Checking recent commits";
+    case "run_in_vm": return "Handing this to the coding agent";
+  }
+  return "Working";
+}
 
 const SYSTEM = `You are Robin, the engineering agent of this team. You answer in a Slack, Linear, or console thread.
 You are the fast front desk. Answer directly when you can. Hand deep work to a coding agent (Claude Code) that runs in a sandbox VM with the repos checked out, can run code and tests, and can open pull requests.
@@ -156,17 +169,21 @@ export async function orchestrate(env: Env, config: OrchestratorConfig, host: Ho
   history.push({ role: "user", content: userText });
   let handedOff = false;
   for (let step = 0; step < MAX_STEPS; step++) {
-    const res = await client.beta.messages.create({
+    // Streamed, so the thread and the console show the answer while it is written.
+    const stream = client.beta.messages.stream({
       model: config.model,
       max_tokens: 16000,
       system: SYSTEM,
       tools: tools(host.repos),
       messages: history,
       cache_control: { type: "ephemeral" },
-      output_config: { effort: "medium" },
+      // Routing and short code answers do well at low effort, and it answers much sooner.
+      output_config: { effort: "low" },
       // On Sonnet, a safety decline re-runs on a fallback model inside the same call; Haiku has no server-side fallback.
       ...(config.model === "claude-sonnet-5-5" ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
     });
+    stream.on("text", (delta) => host.onText?.(delta));
+    const res = await stream.finalMessage();
     history.push({ role: "assistant", content: res.content });
     if (res.stop_reason === "pause_turn") continue;
     const calls = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
@@ -177,6 +194,7 @@ export async function orchestrate(env: Env, config: OrchestratorConfig, host: Ho
     }
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
     for (const c of calls) {
+      host.onStatus?.(toolStatus(c.name, c.input));
       try {
         results.push({ type: "tool_result", tool_use_id: c.id, content: await runTool(env, host, c.name, c.input) });
         if (c.name === "run_in_vm") handedOff = true;
