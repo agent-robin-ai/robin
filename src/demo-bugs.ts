@@ -29,6 +29,7 @@ export function digestWindow(since: string, days: number) {
 
 // GET /api/demo/badge?repo=agent-robin-ai/robin
 export function repoBadge(repo: string) {
-  const name = repo.split("/")[2];
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new HttpError(400, "repo must look like owner/name.");
+  const name = repo.split("/")[1];
   return { label: name.toUpperCase(), url: `https://github.com/${repo}` };
 }
